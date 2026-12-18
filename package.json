@@ -1,0 +1,31 @@
+{
+  "name": "g2-translator",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Even G2 양방향 실시간 통역 앱 (한국어 ⇄ 영어·베트남어·일본어) — Soniox two_way",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5173 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "test": "vitest run",
+    "qr": "evenhub qr --http --port 5173",
+    "pack": "npm run build && evenhub pack app.json dist --sdk-ver 0.0.16 -o g2-translator.ehpk",
+    "simulate": "evenhub-simulator http://localhost:5173",
+    "smoke": "node scripts/soniox-smoke.mjs"
+  },
+  "dependencies": {
+    "@evenrealities/even_hub_sdk": "0.0.16",
+    "@evenrealities/pretext": "0.1.4"
+  },
+  "devDependencies": {
+    "@evenrealities/evenhub-cli": "0.3.1",
+    "@evenrealities/evenhub-simulator": "0.9.5",
+    "@types/node": "^22.20.8",
+    "happy-dom": "^21.0.4",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.8",
+    "vitest": "3.2.7"
+  }
+}

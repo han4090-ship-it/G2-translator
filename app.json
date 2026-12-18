@@ -1,0 +1,24 @@
+{
+  "package_id": "com.hanhyeonho.g2translator",
+  "edition": "202601",
+  "name": "G2 양방향 통역",
+  "version": "0.1.0",
+  "min_sdk_version": "0.0.16",
+  "entrypoint": "index.html",
+  "permissions": [
+    {
+      "name": "g2-microphone",
+      "desc": "안경 마이크로 대화를 듣고 한국어⇄외국어 실시간 통역을 합니다."
+    },
+    {
+      "name": "phone-microphone",
+      "desc": "선택 설정: 안경 대신 휴대폰 마이크로 대화를 듣습니다."
+    },
+    {
+      "name": "network",
+      "desc": "음성을 Soniox 실시간 통역 서버로 보내고, 선택한 Gemini 키로 한글 발음을 만듭니다.",
+      "whitelist": ["wss://stt-rt.soniox.com", "https://generativelanguage.googleapis.com"]
+    }
+  ],
+  "supported_languages": ["ko", "en"]
+}
