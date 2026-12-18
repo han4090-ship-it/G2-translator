@@ -22,6 +22,7 @@ const AUTO_SPEAK_SETTLE_MS = 900
 
 const LENS_HEARING = '듣는 중 · 탭: 말하기'
 const LENS_SPEAK = '● 말하세요 · 탭: 끝'
+const AUTO_LISTEN_HINT = '상대 말을 언어 구분 없이 한국어로 번역합니다…'
 
 const glasses = await connectGlasses()
 let settings: Settings = parseSettings(await glasses.getItem(SETTINGS_KEY))
@@ -136,7 +137,8 @@ function scheduleRender(): void {
 
 function buildLensBody(view: TranscriptView): string {
   const info = languageInfo(settings.partnerLang)
-  const placeholder = mode === 'speak' ? '한국어로 말하세요…' : info.listenHint
+  const listenHint = settings.autoDetectListen ? AUTO_LISTEN_HINT : info.listenHint
+  const placeholder = mode === 'speak' ? '한국어로 말하세요…' : listenHint
   const body = renderLens(view, {
     maxWidth: geo.maxWidth,
     maxLines: geo.maxLines,
@@ -188,9 +190,17 @@ function refreshLiveUi(): void {
     setPhoneStatus('live', '말하세요 · 탭: 끝')
     void showLensStatus(LENS_SPEAK)
   } else {
-    setPhoneStatus('live', `듣는 중 · ${info.koreanName} ⇄ 한국어`)
+    const listenLabel = settings.autoDetectListen
+      ? `듣는 중 · 모든 언어 → 한국어 (말할 땐 ${info.koreanName})`
+      : `듣는 중 · ${info.koreanName} ⇄ 한국어`
+    setPhoneStatus('live', listenLabel)
     void showLensStatus(LENS_HEARING)
   }
+}
+
+/** 듣기(auto: 모든 언어 → 한국어) ⇄ 말하기(내 말 → 선택한 상대 언어) 전환. */
+function switchPhase(phase: 'listen' | 'speak'): void {
+  stream?.setMode(phase)
 }
 
 function enterSpeak(): void {
@@ -200,6 +210,7 @@ function enterSpeak(): void {
   clearSpeakTimer()
   setMode('speak')
   refreshLiveUi()
+  switchPhase('speak')
   scheduleRender()
 }
 
@@ -208,6 +219,7 @@ function exitSpeak(): void {
   clearSpeakTimer()
   setMode('listen')
   refreshLiveUi()
+  switchPhase('listen')
   scheduleRender()
 }
 
@@ -311,6 +323,12 @@ function onStreamStatus(status: StreamStatus, detail?: string): void {
       setPhoneStatus('connecting', '다시 연결 중…')
       void showLensStatus('다시 연결 중…')
       break
+    case 'switching':
+      // 듣기 ⇄ 말하기 전환은 소켓을 다시 여는 짧은 순간이다. 화면은 그대로 두고
+      // 그 사이 들어온 마이크 소리는 버퍼에 쌓였다가 새 세션이 열리면 전송된다.
+      liveState = 'live'
+      if (!paused) refreshLiveUi()
+      break
     case 'live':
       liveState = 'live'
       if (!paused) refreshLiveUi()
@@ -349,7 +367,13 @@ async function start(): Promise<void> {
   await showLensStatus('연결 중…')
   const holder: { ref: TranslationStream | null } = { ref: null }
   const next = startTranslationStream(
-    { apiKey: settings.apiKey.trim(), partnerLang: settings.partnerLang, model: settings.model },
+    {
+      apiKey: settings.apiKey.trim(),
+      partnerLang: settings.partnerLang,
+      model: settings.model,
+      autoDetect: settings.autoDetectListen,
+      phase: 'listen',
+    },
     {
       onTokens: (tokens) => {
         if (holder.ref !== stream) return

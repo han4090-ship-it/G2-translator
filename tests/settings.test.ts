@@ -8,6 +8,7 @@ describe('settings', () => {
     expect(parseSettings('{not json')).toEqual(DEFAULT_SETTINGS)
     expect(DEFAULT_SETTINGS.partnerLang).toBe('en')
     expect(DEFAULT_SETTINGS.showMine).toBe(true)
+    expect(DEFAULT_SETTINGS.autoDetectListen).toBe(true)
     expect(DEFAULT_SETTINGS.geminiKey).toBe('')
     expect(DEFAULT_SETTINGS.apiKey).toBe('')
   })
@@ -33,6 +34,14 @@ describe('settings', () => {
     expect(s.autoSpeak).toBe(true)
     expect(s.speechRate).toBe(1.2)
     expect(s.micSource).toBe('phone')
+  })
+
+  it('keeps 듣기 자동 감지 on unless it is explicitly turned off', () => {
+    // Old saved settings have no such field: auto-detect becomes the new default.
+    expect(parseSettings(JSON.stringify({ apiKey: 'sk-abc' })).autoDetectListen).toBe(true)
+    expect(parseSettings(JSON.stringify({ autoDetectListen: false })).autoDetectListen).toBe(false)
+    expect(parseSettings(JSON.stringify({ autoDetectListen: 'no' })).autoDetectListen).toBe(true)
+    expect(parseSettings('{not json').autoDetectListen).toBe(true)
   })
 
   it('repairs invalid fields', () => {

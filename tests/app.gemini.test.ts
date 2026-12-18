@@ -84,7 +84,11 @@ describe('Gemini pronunciation upgrade', () => {
     click('#lens-preview')
     await expect.poll(() => text('#lens-preview .lens-status'), { timeout: 3000 }).toBe('● 말하세요 · 탭: 끝')
 
-    sock.message({
+    // 말하기 opens its own session (the picked language as language_b).
+    const speakSock = FakeWebSocket.instances[1]
+    speakSock.open()
+
+    speakSock.message({
       tokens: [
         { text: '저는 한 시간 정도 걸을 거예요.', is_final: true, language: 'ko', translation_status: 'original' },
         {

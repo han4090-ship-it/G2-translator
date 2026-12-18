@@ -77,6 +77,30 @@ describe('Soniox config', () => {
     expect(authProtocols('sk-test')).toEqual(['soniox-api-key', 'sk-test'])
   })
 
+  it('auto-detect listen translates any language into Korean, speak uses the picked language', () => {
+    for (const lang of ['en', 'vi', 'ja'] as const) {
+      const listen = buildConfig({ partnerLang: lang, autoDetect: true, phase: 'listen' })
+      expect(listen.translation).toEqual({ type: 'one_way', target_language: 'ko' })
+      // The partner may answer in English even when the picked language is Vietnamese.
+      expect(listen.language_hints).toContain('ko')
+      expect(listen.language_hints).toContain(lang)
+      expect(listen.language_hints).toContain('en')
+
+      const speak = buildConfig({ partnerLang: lang, autoDetect: true, phase: 'speak' })
+      expect(speak.translation).toEqual({ type: 'two_way', language_a: 'ko', language_b: lang })
+      expect(speak.language_hints).toEqual(['ko', lang])
+    }
+    // No duplicate hint when the partner language already is English.
+    expect(buildConfig({ partnerLang: 'en', autoDetect: true, phase: 'listen' }).language_hints).toEqual(['ko', 'en'])
+  })
+
+  it('with auto-detect off both phases use the same two_way session', () => {
+    const listen = buildConfig({ partnerLang: 'vi', autoDetect: false, phase: 'listen' })
+    const speak = buildConfig({ partnerLang: 'vi', autoDetect: false, phase: 'speak' })
+    expect(listen).toEqual(speak)
+    expect(listen.translation).toEqual({ type: 'two_way', language_a: 'ko', language_b: 'vi' })
+  })
+
   it('describes errors in Korean', () => {
     expect(describeError({ error_code: 401 })).toContain('API 키')
     expect(describeError({ error_code: 402 })).toContain('잔액')
@@ -182,6 +206,70 @@ describe('startTranslationStream', () => {
     vi.advanceTimersByTime(600)
     expect(FakeSocket.instances).toHaveLength(2)
     expect(FakeSocket.instances[1].protocols).toEqual(['soniox-api-key', 'sk-test'])
+  })
+
+  it('switches 듣기(one_way)→말하기(two_way) and keeps the audio captured during the switch', () => {
+    const statuses: StreamStatus[] = []
+    let restarts = 0
+    const stream = startTranslationStream(
+      { apiKey: 'sk-test', partnerLang: 'vi', autoDetect: true, createSocket },
+      { onTokens: () => {}, onStatus: (s) => statuses.push(s), onRestart: () => restarts++ },
+    )
+    const listen = FakeSocket.instances[0]
+    listen.open()
+    expect(JSON.parse(listen.sent[0] as string).translation).toEqual({ type: 'one_way', target_language: 'ko' })
+
+    // Tap → 말하기: the stream reopens with the two_way config.
+    stream.setMode('speak')
+    expect(FakeSocket.instances).toHaveLength(2)
+    expect(listen.readyState).toBe(3)
+    expect(restarts).toBe(1)
+    expect(statuses).toContain('switching')
+
+    // Audio spoken right after the tap arrives before the new session is open:
+    // it must be buffered, not dropped (the first word would be cut).
+    const first = new Uint8Array([4, 2, 4, 2])
+    stream.sendPcm(first)
+    const speak = FakeSocket.instances[1]
+    expect(speak.sent).toHaveLength(0)
+
+    speak.open()
+    expect(JSON.parse(speak.sent[0] as string).translation).toEqual({
+      type: 'two_way',
+      language_a: 'ko',
+      language_b: 'vi',
+    })
+    expect(speak.sent[1]).toStrictEqual(first)
+
+    // Sentence over → back to 듣기: another reopen with one_way.
+    stream.setMode('listen')
+    expect(FakeSocket.instances).toHaveLength(3)
+    const listen2 = FakeSocket.instances[2]
+    stream.sendPcm(new Uint8Array([9]))
+    listen2.open()
+    expect(JSON.parse(listen2.sent[0] as string).translation).toEqual({ type: 'one_way', target_language: 'ko' })
+    expect(listen2.sent[1]).toBeInstanceOf(Uint8Array)
+    stream.close()
+  })
+
+  it('does not reopen the socket on a phase change when auto-detect is off', () => {
+    const stream = startTranslationStream(
+      { apiKey: 'sk-test', partnerLang: 'en', autoDetect: false, createSocket },
+      { onTokens: () => {}, onStatus: () => {} },
+    )
+    const sock = FakeSocket.instances[0]
+    sock.open()
+    const sentBefore = sock.sent.length
+
+    stream.setMode('speak')
+    stream.setMode('listen')
+    expect(FakeSocket.instances).toHaveLength(1)
+    expect(sock.readyState).toBe(1)
+    expect(sock.sent).toHaveLength(sentBefore)
+
+    stream.sendPcm(new Uint8Array([1]))
+    expect(sock.sent).toHaveLength(sentBefore + 1)
+    stream.close()
   })
 
   it('delivers tokens and reports a missing key without connecting', () => {

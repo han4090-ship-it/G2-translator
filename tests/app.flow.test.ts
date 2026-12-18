@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Browser-preview integration test: boots src/main.ts against a fake
-// WebSocket + the page from index.html and drives the 듣기 ⇄ 말하기 flow.
+// WebSocket + the page from index.html and drives the 듣기(자동 감지) ⇄ 말하기 flow.
 
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -57,6 +57,7 @@ const click = (sel: string) => {
   if (!el) throw new Error(`missing ${sel}`)
   el.dispatchEvent(new MouseEvent('click', { bubbles: true }))
 }
+const configOf = (sock: FakeWebSocket) => JSON.parse(sock.sent[0] as string)
 
 beforeAll(async () => {
   const html = readFileSync(resolve(__dirname, '../index.html'), 'utf8')
@@ -70,19 +71,21 @@ beforeAll(async () => {
   await import('../src/main')
 })
 
-describe('app flow (browser preview)', () => {
-  it('listens, switches to 말하세요 on tap, shows ▶ 한글 발음, and auto-returns to 듣기', async () => {
+describe('app flow (browser preview, 듣기 자동 감지 on)', () => {
+  it('listens for any language → Korean, taps to speak in the picked language, and returns to listening', async () => {
+    // Boot: 듣기 자동 감지 is on by default → one_way Korean, no language limit.
     expect(FakeWebSocket.instances).toHaveLength(1)
     const sock = FakeWebSocket.instances[0]
     expect(sock.url).toBe('wss://stt-rt.soniox.com/transcribe-websocket')
     expect(sock.protocols).toEqual(['soniox-api-key', 'sk-test'])
 
     sock.open()
-    const config = JSON.parse(sock.sent[0] as string)
-    expect(config.translation).toEqual({ type: 'two_way', language_a: 'ko', language_b: 'en' })
+    const config = configOf(sock)
+    expect(config.translation).toEqual({ type: 'one_way', target_language: 'ko' })
+    expect(config.language_hints).toEqual(['ko', 'en'])
 
     await expect.poll(() => text('#lens-preview .lens-status'), { timeout: 3000 }).toBe('듣는 중 · 탭: 말하기')
-    expect(text('#status')).toContain('듣는 중 · 영어 ⇄ 한국어')
+    expect(text('#status')).toBe('듣는 중 · 모든 언어 → 한국어 (말할 땐 영어)')
 
     // 1) Partner speaks English → Korean subtitle accumulates on the lens.
     sock.message({
@@ -95,14 +98,20 @@ describe('app flow (browser preview)', () => {
     await expect.poll(() => text('#lens-preview .lens-body'), { timeout: 3000 }).toBe('역이 어디예요?')
     expect(text('#log')).toContain('상대 (English)')
 
-    // 2) One tap → 말하세요 mode.
+    // 2) One tap → 말하기 mode. The session is reopened with the two_way config
+    //    so my Korean is translated into the picked language.
     click('#lens-preview')
     await expect.poll(() => text('#lens-preview .lens-status'), { timeout: 3000 }).toBe('● 말하세요 · 탭: 끝')
     expect(text('#mode-btn')).toBe('■ 말하기 끝 (듣기로 돌아가기)')
+    expect(FakeWebSocket.instances).toHaveLength(2)
+    const speakSock = FakeWebSocket.instances[1]
+    expect(sock.readyState).toBe(3)
+    speakSock.open()
+    expect(configOf(speakSock).translation).toEqual({ type: 'two_way', language_a: 'ko', language_b: 'en' })
     await expect.poll(() => text('#lens-preview .lens-body'), { timeout: 2000 }).toBe('한국어로 말하세요…')
 
     // 3) I speak Korean → foreign sentence + ▶ 한글 발음 right below it.
-    sock.message({
+    speakSock.message({
       tokens: [
         { text: '저는 한 시간 정도 걸을 거예요.', is_final: true, language: 'ko', translation_status: 'original' },
         {
@@ -125,30 +134,54 @@ describe('app flow (browser preview)', () => {
     expect(text('#show-ko')).toBe('저는 한 시간 정도 걸을 거예요.')
     expect(text('#pron-source')).toContain('기본 규칙')
 
-    // 4) After the sentence ends, 말하기 auto-ends and the lens is back to 듣는 중.
-    await expect.poll(() => text('#lens-preview .lens-status'), { timeout: 5000 }).toBe('듣는 중 · 탭: 말하기')
+    // 4) After the sentence ends, 말하기 auto-ends: back to 듣기 auto-detect,
+    //    which reopens the stream with one_way Korean again.
+    await expect.poll(() => text('#lens-preview .lens-status'), { timeout: 8000 }).toBe('듣는 중 · 탭: 말하기')
     expect(text('#mode-btn')).toBe('듣는 중 · 탭하면 말하기')
+    expect(FakeWebSocket.instances).toHaveLength(3)
+    const listenSock = FakeWebSocket.instances[2]
+    expect(speakSock.readyState).toBe(3)
+    listenSock.open()
+    expect(configOf(listenSock).translation).toEqual({ type: 'one_way', target_language: 'ko' })
     // My block stays visible in the listening flow.
     await expect
       .poll(() => text('#lens-preview .lens-body'), { timeout: 2000 })
       .toBe("역이 어디예요?\nI'll walk for about an hour.\n▶ 아일 워크 포 어바웃 언 아워.")
 
-    // 5) Tap to speak, tap again to end right away.
+    // 5) The partner now answers in Vietnamese: still translated into Korean.
+    listenSock.message({
+      tokens: [
+        { text: 'Nhà ga ở đằng kia.', is_final: true, language: 'vi', translation_status: 'original' },
+        { text: '역은 저쪽에 있어요.', is_final: true, language: 'ko', translation_status: 'translation', source_language: 'vi' },
+        { text: '<end>', is_final: true, translation_status: 'none' },
+      ],
+    })
+    await expect
+      .poll(() => text('#lens-preview .lens-body'), { timeout: 3000 })
+      .toContain('역은 저쪽에 있어요.')
+    expect(text('#log')).toContain('상대 (English)')
+
+    // 6) Tap to speak, tap again to end right away.
     click('#lens-preview')
     await expect.poll(() => text('#lens-preview .lens-status'), { timeout: 3000 }).toBe('● 말하세요 · 탭: 끝')
+    expect(FakeWebSocket.instances).toHaveLength(4)
+    FakeWebSocket.instances[3].open()
     click('#lens-preview')
     await expect.poll(() => text('#lens-preview .lens-status'), { timeout: 3000 }).toBe('듣는 중 · 탭: 말하기')
+    expect(FakeWebSocket.instances).toHaveLength(5)
+    FakeWebSocket.instances[4].open()
 
-    // 6) Pause closes the stream and the phone button resumes.
+    // 7) Pause closes the stream and the phone button resumes.
     click('#pause-btn')
     await expect.poll(() => text('#status'), { timeout: 3000 }).toContain('일시정지')
     await expect.poll(() => text('#lens-preview .lens-status'), { timeout: 3000 }).toBe('일시정지 · 탭: 다시 시작')
-    expect(sock.readyState).toBe(3)
+    expect(FakeWebSocket.instances[4].readyState).toBe(3)
     click('#pause-btn')
-    await expect.poll(() => FakeWebSocket.instances.length, { timeout: 3000 }).toBe(2)
-    const sock2 = FakeWebSocket.instances[1]
+    await expect.poll(() => FakeWebSocket.instances.length, { timeout: 3000 }).toBe(6)
+    const sock2 = FakeWebSocket.instances[5]
     sock2.open()
+    expect(configOf(sock2).translation).toEqual({ type: 'one_way', target_language: 'ko' })
     await expect.poll(() => text('#status'), { timeout: 3000 }).toContain('듣는 중')
     await expect.poll(() => text('#lens-preview .lens-status'), { timeout: 3000 }).toBe('듣는 중 · 탭: 말하기')
-  }, 30_000)
+  }, 40_000)
 })

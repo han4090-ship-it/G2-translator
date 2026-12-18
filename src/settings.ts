@@ -16,6 +16,12 @@ export interface Settings {
   geminiModel: string
   /** Show my speech (foreign translation + ▶ 한글 발음) on the glasses lens too. */
   showMine: boolean
+  /**
+   * 듣기 자동 감지: while listening, translate every language the partner speaks
+   * (English, the local language, …) into Korean. Tapping to speak always
+   * translates my Korean into `partnerLang`.
+   */
+  autoDetectListen: boolean
   /** Read my foreign translation aloud automatically on the phone. */
   autoSpeak: boolean
   speechRate: number
@@ -31,6 +37,7 @@ export const DEFAULT_SETTINGS: Settings = {
   geminiKey: '',
   geminiModel: DEFAULT_GEMINI_MODEL,
   showMine: true,
+  autoDetectListen: true,
   autoSpeak: false,
   speechRate: 0.9,
   micSource: 'glasses',
@@ -49,6 +56,7 @@ export function parseSettings(raw: string | null | undefined): Settings {
     if (typeof s.geminiModel !== 'string' || !s.geminiModel.trim()) s.geminiModel = DEFAULT_GEMINI_MODEL
     if (typeof s.model !== 'string' || !s.model.trim()) s.model = DEFAULT_SONIOX_MODEL
     s.showMine = !!s.showMine
+    if (typeof s.autoDetectListen !== 'boolean') s.autoDetectListen = DEFAULT_SETTINGS.autoDetectListen
     s.autoSpeak = !!s.autoSpeak
     if (typeof s.speechRate !== 'number' || !(s.speechRate >= 0.5 && s.speechRate <= 1.5)) {
       s.speechRate = DEFAULT_SETTINGS.speechRate

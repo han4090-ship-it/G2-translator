@@ -1,6 +1,16 @@
-// Soniox real-time speech recognition + two-way translation
-// (Korean ⇄ English / Vietnamese / Japanese) over one WebSocket.
+// Soniox real-time speech recognition + translation over one WebSocket.
 // Audio in: PCM s16le, 16 kHz, mono — the G2 mic's native format.
+//
+// Two phases share one stream object:
+//   listen (듣기)  — auto-detect on: every spoken language (English, Vietnamese,
+//                   Japanese, …) is translated into Korean → one_way: ko.
+//                   auto-detect off: same two_way session as speak.
+//   speak (말하기) — my Korean is translated into the partner language →
+//                   two_way: ko ⇄ partnerLang.
+// Changing phase sends a new session config, which Soniox only accepts on a
+// fresh connection, so the socket is reopened; audio captured while it is in
+// flight is buffered (see `pending`) and flushed right after the new session
+// starts, so the first word of my sentence is never cut.
 //
 // Protocol (Soniox WebSocket API, docs.soniox.com — checked 2026-12-18):
 //   1. open wss://stt-rt.soniox.com/transcribe-websocket with the API key in
@@ -9,6 +19,7 @@
 //      from 2027-01-15, so it is never sent here)
 //   2. send one JSON start request: model, pcm_s16le/16000/1,
 //      translation: { type: 'two_way', language_a: 'ko', language_b }
+//                 | { type: 'one_way', target_language: 'ko' }
 //   3. send binary audio frames
 //   4. receive JSON { tokens: [...], finished?, error_code?, error_type?, error_message? }
 //   5. ping every 5 s ({"type":"ping","id":n} → {"type":"pong","id":n}); the
@@ -22,17 +33,25 @@ export const SONIOX_AUTH_SUBPROTOCOL = 'soniox-api-key'
 
 const PING_INTERVAL_MS = 5_000
 const PONG_TIMEOUT_MS = 12_000
-const MAX_PENDING_BYTES = 64_000 // ~2 s of 16 kHz s16le mono while (re)connecting
+const MAX_PENDING_BYTES = 160_000 // ~5 s of 16 kHz s16le mono while (re)connecting — a
+// 듣기→말하기 switch reopens the session and the wearer starts talking at once
 const BACKPRESSURE_BYTES = 256_000 // drop audio if the network falls further behind
 const RECONNECT_BASE_MS = 500
 const RECONNECT_MAX_MS = 15_000
 
-export type StreamStatus = 'connecting' | 'live' | 'reconnecting' | 'closed' | 'error'
+export type StreamStatus = 'connecting' | 'switching' | 'live' | 'reconnecting' | 'closed' | 'error'
+
+/** 듣기 (listen) or 말하기 (speak). Each phase has its own translation config. */
+export type StreamPhase = 'listen' | 'speak'
 
 export interface StreamOptions {
   apiKey: string
   partnerLang: PartnerLang
   model?: string
+  /** 듣기 자동 감지: translate any language the partner speaks into Korean. */
+  autoDetect?: boolean
+  /** Phase to start in. Default 'listen'. */
+  phase?: StreamPhase
   /** Injection point for tests. */
   createSocket?: (url: string, protocols: string[]) => WebSocket
 }
@@ -46,6 +65,11 @@ export interface StreamHandlers {
 
 export interface TranslationStream {
   sendPcm(chunk: Uint8Array): void
+  /**
+   * Switch between 듣기 and 말하기. Reconnects only when the new phase needs a
+   * different translation config (auto-detect off keeps one two_way session).
+   */
+  setMode(phase: StreamPhase): void
   /** Finish the stream (empty frame) and close it. */
   close(): void
 }
@@ -54,16 +78,34 @@ export function authProtocols(apiKey: string): string[] {
   return [SONIOX_AUTH_SUBPROTOCOL, apiKey]
 }
 
-export function buildConfig(opts: { partnerLang: PartnerLang; model?: string }): Record<string, unknown> {
+function uniqueHints(codes: string[]): string[] {
+  const out: string[] = []
+  for (const code of codes) if (code && !out.includes(code)) out.push(code)
+  return out
+}
+
+export function buildConfig(opts: {
+  partnerLang: PartnerLang
+  model?: string
+  /** 듣기 자동 감지 (only affects the listen phase). */
+  autoDetect?: boolean
+  phase?: StreamPhase
+}): Record<string, unknown> {
+  const phase: StreamPhase = opts.phase ?? 'listen'
+  const autoListen = !!opts.autoDetect && phase === 'listen'
   return {
     model: opts.model || 'stt-rt-v6',
     audio_format: 'pcm_s16le',
     sample_rate: 16000,
     num_channels: 1,
-    language_hints: ['ko', opts.partnerLang],
+    // Without hints Soniox already auto-detects freely; the hints only say what
+    // is likely, so a Vietnamese speaker answering in English still works.
+    language_hints: autoListen ? uniqueHints(['ko', opts.partnerLang, 'en']) : ['ko', opts.partnerLang],
     enable_language_identification: true,
     enable_endpoint_detection: true,
-    translation: { type: 'two_way', language_a: 'ko', language_b: opts.partnerLang },
+    translation: autoListen
+      ? { type: 'one_way', target_language: 'ko' }
+      : { type: 'two_way', language_a: 'ko', language_b: opts.partnerLang },
   }
 }
 
@@ -96,7 +138,17 @@ export function describeError(res: { error_code?: number; error_type?: string; e
 
 export function startTranslationStream(opts: StreamOptions, h: StreamHandlers): TranslationStream {
   const createSocket = opts.createSocket ?? ((url: string, protocols: string[]) => new WebSocket(url, protocols))
-  const configMessage = JSON.stringify(buildConfig(opts))
+  const configFor = (phase: StreamPhase): string =>
+    JSON.stringify(
+      buildConfig({
+        partnerLang: opts.partnerLang,
+        model: opts.model,
+        autoDetect: opts.autoDetect,
+        phase,
+      }),
+    )
+  let phase: StreamPhase = opts.phase ?? 'listen'
+  let configMessage = configFor(phase)
 
   let ws: WebSocket | null = null
   let ready = false
@@ -144,9 +196,9 @@ export function startTranslationStream(opts: StreamOptions, h: StreamHandlers): 
     }, PING_INTERVAL_MS)
   }
 
-  function connect(): void {
+  function connect(announce = true): void {
     if (closedByUs || fatal) return
-    h.onStatus(attempts > 0 ? 'reconnecting' : 'connecting')
+    if (announce) h.onStatus(attempts > 0 ? 'reconnecting' : 'connecting')
     ready = false
     let sock: WebSocket
     try {
@@ -233,6 +285,38 @@ export function startTranslationStream(opts: StreamOptions, h: StreamHandlers): 
     })
   }
 
+  /**
+   * Reopens the socket so the new phase's config takes effect. Audio keeps
+   * flowing into `pending` meanwhile (sendPcm buffers whenever !ready) and is
+   * flushed the moment the new session is open.
+   */
+  function restart(): void {
+    const old = ws
+    ws = null
+    ready = false
+    attempts = 0
+    if (reconnectTimer !== null) {
+      clearTimeout(reconnectTimer)
+      reconnectTimer = null
+    }
+    stopTimers()
+    if (old) {
+      try {
+        if (old.readyState === 1) old.send('') // close the old session cleanly
+      } catch {
+        /* closing */
+      }
+      try {
+        old.close() // its close event is ignored: ws is no longer that socket
+      } catch {
+        /* already closed */
+      }
+    }
+    h.onRestart?.()
+    h.onStatus('switching')
+    connect(false)
+  }
+
   if (!opts.apiKey) {
     fatal = true
     h.onStatus('error', 'Soniox API 키가 없습니다. 휴대폰 화면의 설정에서 입력하세요.')
@@ -258,6 +342,17 @@ export function startTranslationStream(opts: StreamOptions, h: StreamHandlers): 
         pending.push(chunk.slice())
         pendingBytes += chunk.byteLength
       }
+    },
+    setMode(next: StreamPhase) {
+      if (next === phase) return
+      const prev = configMessage
+      phase = next
+      configMessage = configFor(next)
+      if (closedByUs || fatal) return
+      // auto-detect off: both phases use the same two_way session, so the tap
+      // costs no reconnect at all.
+      if (configMessage === prev) return
+      restart()
     },
     close() {
       closedByUs = true

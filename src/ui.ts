@@ -66,6 +66,7 @@ export function mountUi(settings: Settings, isReal: boolean, h: UiHandlers): voi
       geminiKey: $<HTMLInputElement>('#set-gkey').value.trim(),
       geminiModel: $<HTMLInputElement>('#set-gmodel').value.trim() || current.geminiModel,
       showMine: $<HTMLInputElement>('#set-mine').checked,
+      autoDetectListen: $<HTMLInputElement>('#set-auto').checked,
       autoSpeak: $<HTMLInputElement>('#set-speak').checked,
       speechRate: Number($<HTMLInputElement>('#set-rate').value) || current.speechRate,
       micSource: micSel.value as MicSource,
@@ -108,6 +109,7 @@ export function fillSettings(s: Settings, isReal: boolean): void {
   $<HTMLInputElement>('#set-gmodel').value = s.geminiModel
   $<HTMLInputElement>('#set-model').value = s.model
   $<HTMLInputElement>('#set-mine').checked = s.showMine
+  $<HTMLInputElement>('#set-auto').checked = s.autoDetectListen
   $<HTMLInputElement>('#set-speak').checked = s.autoSpeak
   $<HTMLInputElement>('#set-rate').value = String(s.speechRate)
   $<HTMLSelectElement>('#set-mic').value = isReal ? (s.micSource === 'phone' ? 'phone' : 'glasses') : 'browser'
