@@ -24,6 +24,21 @@ export const AUTO_TTS_VOICE: Record<PartnerLang, string> = {
   en: 'Emma',
   vi: 'Huong',
   ja: 'Aoi',
+  zh: 'Wei',
+  ru: 'Andrei',
+  uk: 'Taras',
+  tl: 'Reyna',
+  th: 'Emma',
+  id: 'Sari',
+  ms: 'Aiman',
+  es: 'Alonso',
+  fr: 'Mathieu',
+  de: 'Jonas',
+  it: 'Riccardo',
+  pt: 'Thiago',
+  ar: 'Rania',
+  hi: 'Aarav',
+  tr: 'Emma',
 }
 
 /** How long to wait for the system voice to actually start before falling back. */

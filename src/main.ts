@@ -163,7 +163,12 @@ function buildLensBody(view: TranscriptView): string {
     mode,
     meMinId: mode === 'speak' ? speakSessionStartId : undefined,
     measure: getTextWidth,
-    pronunciationOf: (b) => pronForBlock(b)?.value,
+    pronunciationOf: (b) => {
+      const pron = pronForBlock(b)
+      if (!pron) return undefined // 아직 만드는 중 → ▶ …
+      if (pron.value) return pron.value
+      return pron.loading ? undefined : null // 한글 발음이 없는 언어/문장 → 줄 생략
+    },
     placeholder,
   })
   return body || placeholder

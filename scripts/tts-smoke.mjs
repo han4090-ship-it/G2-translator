@@ -23,9 +23,23 @@ if (!key) {
 
 const CASES = [
   ['en', 'Emma', "I'll walk for about an hour."],
-  ['ko', 'Mina', '한 시간 정도 걸을 거예요.'],
   ['vi', 'Huong', 'Tôi sẽ đi bộ khoảng một giờ.'],
   ['ja', 'Aoi', '一時間ほど歩きます。'],
+  ['zh', 'Wei', '我打算走一个小时左右。'],
+  ['ru', 'Andrei', 'Я буду идти около часа.'],
+  ['uk', 'Taras', 'Я йтиму близько години.'],
+  ['tl', 'Reyna', 'Maglalakad ako ng mga isang oras.'],
+  ['th', 'Emma', 'ฉันจะเดินประมาณหนึ่งชั่วโมง'],
+  ['id', 'Sari', 'Saya akan berjalan sekitar satu jam.'],
+  ['ms', 'Aiman', 'Saya akan berjalan kira-kira satu jam.'],
+  ['es', 'Alonso', 'Voy a caminar como una hora.'],
+  ['fr', 'Mathieu', 'Je vais marcher pendant environ une heure.'],
+  ['de', 'Jonas', 'Ich gehe etwa eine Stunde zu Fuß.'],
+  ['it', 'Riccardo', 'Camminerò per circa un\'ora.'],
+  ['pt', 'Thiago', 'Vou caminhar por cerca de uma hora.'],
+  ['ar', 'Rania', 'سأمشي لمدة ساعة تقريبًا.'],
+  ['hi', 'Aarav', 'मैं लगभग एक घंटे चलूँगा।'],
+  ['tr', 'Emma', 'Yaklaşık bir saat yürüyeceğim.'],
 ]
 
 async function speak(lang, voice, text, apiKey, speed = 0.9) {

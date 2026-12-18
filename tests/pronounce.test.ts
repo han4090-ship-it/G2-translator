@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { japaneseToHangul } from '../src/pronounce/ja'
 import { vietnameseToHangul } from '../src/pronounce/vi'
 import { englishToHangul } from '../src/pronounce/en'
+import { chineseToHangul } from '../src/pronounce/zh'
+import { cyrillicToHangul } from '../src/pronounce/cyrillic'
 import { localPronunciation, Pronouncer } from '../src/pronounce'
 import { buildPronunciationRequest, parsePronunciationResponse, sanitizePronunciation } from '../src/gemini'
 
@@ -133,6 +135,54 @@ describe('Pronouncer', () => {
     expect(p.get('en', 'Hello')).toEqual({ value: '헬로', source: 'local', loading: false })
     // No retry loop after the failure.
     expect(fetchFn).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Chinese → Hangul', () => {
+  it('reads common phrases from the dictionary', () => {
+    expect(chineseToHangul('你好')).toBe('니하오')
+    expect(chineseToHangul('谢谢')).toBe('셰셰')
+    expect(chineseToHangul('多少钱')).toBe('둬사오치엔')
+    expect(chineseToHangul('你好，多少钱？')).toBe('니하오, 둬사오치엔?')
+  })
+
+  it('marks unknown characters and keeps numbers/latin', () => {
+    expect(chineseToHangul('鼍')).toBe('?')
+    expect(chineseToHangul('我要 2 个')).toBe('워야오 2 거')
+    expect(chineseToHangul('')).toBe('')
+  })
+})
+
+describe('Russian / Ukrainian → Hangul', () => {
+  it('reads greetings', () => {
+    expect(cyrillicToHangul('Привет', 'ru')).toBe('프리벳')
+    expect(cyrillicToHangul('Спасибо', 'ru')).toBe('스파시보')
+    expect(cyrillicToHangul('Добрий день', 'uk')).toBe('도브르이 덴')
+  })
+
+  it('drops hard/soft signs and handles iotated vowels', () => {
+    expect(cyrillicToHangul('ёлка', 'ru')).toBe('욜카')
+    expect(cyrillicToHangul('объект', 'ru')).toBe('오베크트')
+  })
+})
+
+describe('Tagalog and the other Latin readers', () => {
+  it('reads Tagalog travel words', () => {
+    expect(localPronunciation('tl', 'Salamat po.')).toBe('사라맛 포.')
+    expect(localPronunciation('tl', 'magkano')).toBe('마그카노')
+  })
+
+  it('reads a few other Latin-script languages roughly', () => {
+    expect(localPronunciation('es', 'cuánto')).toBe('꽌토')
+    expect(localPronunciation('id', 'Selamat')).toBe('세라맛')
+    expect(localPronunciation('de', 'kostet')).toBe('코스텟')
+    expect(localPronunciation('fr', 'Bonjour')).toBe('봉주르')
+  })
+
+  it('leaves Thai/Arabic/Hindi to Gemini instead of guessing', () => {
+    expect(localPronunciation('th', 'สวัสดี')).toBe('')
+    expect(localPronunciation('ar', 'مرحبا')).toBe('')
+    expect(localPronunciation('hi', 'नमस्ते')).toBe('')
   })
 })
 

@@ -47,7 +47,7 @@ describe('settings', () => {
   it('repairs invalid fields', () => {
     const s = parseSettings(
       JSON.stringify({
-        partnerLang: 'th',
+        partnerLang: 'xx',
         micSource: 'satellite',
         speechRate: 9,
         model: '',

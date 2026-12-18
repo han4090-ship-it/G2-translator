@@ -34,8 +34,8 @@ export interface LensRenderOptions {
   /** In speak mode, "me" blocks from before this id are ignored. */
   meMinId?: number
   measure: (text: string) => number
-  /** Pronunciation line for a "me" block (empty/undefined → still being made). */
-  pronunciationOf?: (block: LensBlock) => string | undefined
+  /** Pronunciation line for a "me" block: undefined = still coming, null = none. */
+  pronunciationOf?: (block: LensBlock) => string | undefined | null
   /** Text shown when there is nothing to display. */
   placeholder?: string
 }
@@ -133,9 +133,11 @@ function meParts(
   const { maxWidth, measure } = opts
   const korean = opts.showKorean === false ? [] : wrapParagraphs(block.original.trim(), maxWidth, measure)
   const foreign = wrapParagraphs(block.translation.trim(), maxWidth, measure)
-  const pron = foreign.length
-    ? wrapParagraphs(PRON_PREFIX + ((opts.pronunciationOf?.(block) ?? '').trim() || '…'), maxWidth, measure)
-    : []
+  const pronText = opts.pronunciationOf?.(block)
+  const pron =
+    foreign.length && pronText !== null
+      ? wrapParagraphs(PRON_PREFIX + ((pronText ?? '').trim() || '…'), maxWidth, measure)
+      : []
   return { korean, foreign, pron }
 }
 

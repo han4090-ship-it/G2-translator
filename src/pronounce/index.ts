@@ -9,8 +9,23 @@ import { DEFAULT_GEMINI_MODEL, GeminiError, fetchGeminiPronunciation } from '../
 import { japaneseToHangul } from './ja'
 import { vietnameseToHangul } from './vi'
 import { englishToHangul } from './en'
+import { chineseToHangul } from './zh'
+import { cyrillicToHangul } from './cyrillic'
+import { latinToHangul, type LatinLang } from './latin'
 
 export type PronSource = 'gemini' | 'local' | 'none'
+
+const LATIN_READERS: Partial<Record<PartnerLang, LatinLang>> = {
+  es: 'es',
+  it: 'it',
+  pt: 'pt',
+  tl: 'tl',
+  id: 'id',
+  ms: 'ms',
+  tr: 'tr',
+  de: 'de',
+  fr: 'fr',
+}
 
 export function localPronunciation(lang: PartnerLang, text: string): string {
   const clean = text.trim()
@@ -22,6 +37,18 @@ export function localPronunciation(lang: PartnerLang, text: string): string {
       return vietnameseToHangul(clean)
     case 'en':
       return englishToHangul(clean)
+    case 'zh':
+      return chineseToHangul(clean)
+    case 'ru':
+    case 'uk':
+      return cyrillicToHangul(clean, lang)
+    default: {
+      const reader = LATIN_READERS[lang]
+      if (reader) return latinToHangul(clean, reader)
+      // 태국어·아랍어·힌디어는 글자→소리 규칙이 복잡해 기본 규칙을 두지 않습니다.
+      // Gemini 키를 넣으면 그 언어도 자연스러운 한글 발음을 받습니다.
+      return ''
+    }
   }
 }
 

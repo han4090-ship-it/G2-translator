@@ -10,7 +10,7 @@
 
 const WS_URL = 'wss://stt-rt.soniox.com/transcribe-websocket'
 const MODEL = 'stt-rt-v6'
-const LANGS = ['en', 'vi', 'ja']
+const LANGS = ['en', 'vi', 'ja', 'zh', 'ru', 'uk', 'tl', 'th', 'id', 'ms', 'es', 'fr', 'de', 'it', 'pt', 'ar', 'hi', 'tr']
 const key = process.env.SONIOX_API_KEY
 
 if (!key) {
@@ -31,7 +31,7 @@ function config(lang) {
   })
 }
 
-function probe(lang, apiKey, { silenceChunks = 4, waitMs = 2500 } = {}) {
+function probe(lang, apiKey, { silenceChunks = 3, waitMs = 1500 } = {}) {
   return new Promise((resolve) => {
     const out = { lang, open: false, responses: 0, tokens: 0, finished: false, error: null, sampleTokens: [] }
     let ws
