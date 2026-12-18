@@ -1,5 +1,6 @@
 import { isPartnerLang, type PartnerLang } from './languages'
 import { DEFAULT_GEMINI_MODEL } from './gemini'
+import type { VoiceGender } from './speech'
 
 export const DEFAULT_SONIOX_MODEL = 'stt-rt-v6'
 export { DEFAULT_GEMINI_MODEL }
@@ -25,7 +26,9 @@ export interface Settings {
   /** Read my foreign translation aloud automatically on the phone. */
   autoSpeak: boolean
   speechRate: number
-  /** Soniox TTS voice name; empty → pick one for the partner language. */
+  /** 읽어주기 목소리 성별 (Soniox TTS). Default: 남자 목소리. */
+  voiceGender: VoiceGender
+  /** Soniox TTS voice name; empty → the language's voice for `voiceGender`. */
   ttsVoice: string
   micSource: MicSource
   model: string
@@ -42,6 +45,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoDetectListen: true,
   autoSpeak: false,
   speechRate: 0.9,
+  voiceGender: 'male',
   ttsVoice: '',
   micSource: 'glasses',
   model: DEFAULT_SONIOX_MODEL,
@@ -61,6 +65,7 @@ export function parseSettings(raw: string | null | undefined): Settings {
     s.showMine = !!s.showMine
     if (typeof s.autoDetectListen !== 'boolean') s.autoDetectListen = DEFAULT_SETTINGS.autoDetectListen
     s.autoSpeak = !!s.autoSpeak
+    if (s.voiceGender !== 'male' && s.voiceGender !== 'female') s.voiceGender = DEFAULT_SETTINGS.voiceGender
     s.ttsVoice = typeof s.ttsVoice === 'string' ? s.ttsVoice.trim() : ''
     if (typeof s.speechRate !== 'number' || !(s.speechRate >= 0.5 && s.speechRate <= 1.5)) {
       s.speechRate = DEFAULT_SETTINGS.speechRate

@@ -3,8 +3,10 @@
 // still make sound through Soniox TTS over REST → <audio>.
 
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { PARTNER_LANGUAGES } from '../src/languages'
 import {
-  AUTO_TTS_VOICE,
+  FEMALE_TTS_VOICE,
+  MALE_TTS_VOICE,
   SONIOX_TTS_MODEL,
   SONIOX_TTS_URL,
   installSpeechUnlock,
@@ -85,11 +87,43 @@ describe('읽어주기 (TTS)', () => {
     expect(JSON.parse(String(init.body))).toMatchObject({
       model: SONIOX_TTS_MODEL,
       language: 'en',
-      voice: AUTO_TTS_VOICE.en,
+      voice: MALE_TTS_VOICE.en, // 기본값은 남자 목소리
       audio_format: 'mp3',
       speed: 0.9,
       text: "I'll walk for about an hour.",
     })
+  })
+
+  it('uses the female voice for 여자 목소리 and lets a custom voice name win', async () => {
+    const played: FakeAudio[] = []
+    const fetchFn = fetchReply()
+    await speakForeign('Hello there.', 'en', 0.9, {
+      apiKey: 'sk-test',
+      voiceGender: 'female',
+      fetchFn,
+      createAudio: audioFactory(played),
+    })
+    const body = JSON.parse(String((fetchFn as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls[0][1].body))
+    expect(body.voice).toBe(FEMALE_TTS_VOICE.en)
+    expect(body.voice).not.toBe(MALE_TTS_VOICE.en)
+
+    await speakForeign('Custom voice.', 'ja', 0.9, {
+      apiKey: 'sk-test',
+      voiceGender: 'female',
+      voice: ' Kenji ',
+      fetchFn,
+      createAudio: audioFactory(played),
+    })
+    const custom = JSON.parse(String((fetchFn as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls[1][1].body))
+    expect(custom.voice).toBe('Kenji')
+  })
+
+  it('has a male and a female Soniox voice for every partner language', () => {
+    for (const { code } of PARTNER_LANGUAGES) {
+      expect(MALE_TTS_VOICE[code], `male voice for ${code}`).toBeTruthy()
+      expect(FEMALE_TTS_VOICE[code], `female voice for ${code}`).toBeTruthy()
+      expect(MALE_TTS_VOICE[code]).not.toBe(FEMALE_TTS_VOICE[code])
+    }
   })
 
   it('reuses the generated audio for the same sentence instead of paying twice', async () => {
@@ -167,13 +201,16 @@ describe('읽어주기 (TTS)', () => {
     }
   })
 
-  it('keeps the speed inside the Soniox range and picks a voice per language', async () => {
+  it('keeps the speed inside the Soniox range and picks a voice per language and gender', async () => {
     const fetchFn = fetchReply()
     await speakForeign('Xin chào.', 'vi', 1.5, { apiKey: 'sk-test', fetchFn, createAudio: audioFactory([]) })
     const init = (fetchFn as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls[0][1]
-    expect(JSON.parse(String(init.body))).toMatchObject({ voice: 'Huong', speed: 1.3 })
+    expect(JSON.parse(String(init.body))).toMatchObject({ voice: MALE_TTS_VOICE.vi, speed: 1.3 })
 
-    expect(ttsVoiceFor('ja', '')).toBe(AUTO_TTS_VOICE.ja)
+    expect(ttsVoiceFor('ja', '')).toBe(MALE_TTS_VOICE.ja)
+    expect(ttsVoiceFor('ja', '', 'male')).toBe(MALE_TTS_VOICE.ja)
+    expect(ttsVoiceFor('ja', '', 'female')).toBe(FEMALE_TTS_VOICE.ja)
     expect(ttsVoiceFor('ja', ' Kenji ')).toBe('Kenji')
+    expect(ttsVoiceFor('ja', ' Kenji ', 'female')).toBe('Kenji')
   })
 })

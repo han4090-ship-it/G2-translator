@@ -41,8 +41,33 @@ describe('lens rendering', () => {
     ])
     const body = renderLens(t.view(), opts())
     expect(body).toBe(
-      `Where is the station?\n${TRANSLATION_PREFIX}역이 어디예요?\nIt is near.\n${TRANSLATION_PREFIX}가까워요.`,
+      `Where is the station?\n${TRANSLATION_PREFIX}역이 어디예요?\n\nIt is near.\n${TRANSLATION_PREFIX}가까워요.`,
     )
+  })
+
+  it('puts one blank line between blocks so each sentence stands apart', () => {
+    const t = new Transcript('en')
+    t.apply([
+      { text: 'First.', language: 'en', translation_status: 'original', is_final: true },
+      { text: '첫 번째.', translation_status: 'translation', source_language: 'en', is_final: true },
+      { text: '<end>', is_final: true },
+      { text: 'Second.', language: 'en', translation_status: 'original', is_final: true },
+      { text: '두 번째.', translation_status: 'translation', source_language: 'en', is_final: true },
+      { text: '<end>', is_final: true },
+      { text: 'Third.', language: 'en', translation_status: 'original', is_final: true },
+      { text: '세 번째.', translation_status: 'translation', source_language: 'en', is_final: true },
+      { text: '<end>', is_final: true },
+    ])
+    expect(renderLens(t.view(), opts())).toBe(
+      `First.\n${TRANSLATION_PREFIX}첫 번째.\n\nSecond.\n${TRANSLATION_PREFIX}두 번째.\n\nThird.\n${TRANSLATION_PREFIX}세 번째.`,
+    )
+    // No blank line at the very top or bottom even when the 9-line window cuts
+    // right after a separator.
+    const body = renderLens(t.view(), opts({ maxLines: 5 }))
+    const lines = body.split('\n')
+    expect(lines[0]).not.toBe('')
+    expect(lines[lines.length - 1]).not.toBe('')
+    expect(lines.length).toBeLessThanOrEqual(5)
   })
 
   it('shows the partner original alone while the Korean translation is still pending', () => {
@@ -158,7 +183,7 @@ describe('lens rendering', () => {
     // then my block format kept.
     const listen = renderLens(t.view(), opts({ partnerLang: 'ja', pronunciationOf: () => '이에데 야스미마스' }))
     expect(listen).toBe(
-      `今日は休みます\n${TRANSLATION_PREFIX}오늘은 쉽니다\n家で休みます\n家で休みます\n${PRON_PREFIX}이에데 야스미마스`,
+      `今日は休みます\n${TRANSLATION_PREFIX}오늘은 쉽니다\n\n家で休みます\n家で休みます\n${PRON_PREFIX}이에데 야스미마스`,
     )
   })
 
@@ -187,9 +212,13 @@ describe('lens rendering', () => {
     }
     const body = renderLens(t.view(), opts())
     const lines = body.split('\n')
-    expect(lines).toHaveLength(9)
+    // Each block takes 2 lines plus a blank separator, so a 9-line window holds
+    // 3 blocks (6 lines + 2 blanks); the leading blank from the cut is dropped.
+    expect(lines).toHaveLength(8)
+    expect(lines[0]).toBe('line 18')
+    expect(lines[1]).toBe(`${TRANSLATION_PREFIX}줄 18`)
+    expect(lines[2]).toBe('')
     expect(lines[lines.length - 1]).toBe(`${TRANSLATION_PREFIX}줄 20`)
-    expect(lines[0]).toBe(`${TRANSLATION_PREFIX}줄 16`)
   })
 
   it('falls back to the placeholder when empty or waiting in speak mode', () => {

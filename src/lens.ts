@@ -198,7 +198,18 @@ export function renderLens(view: TranscriptView, opts: LensRenderOptions): strin
     return lines.slice(-opts.maxLines).join('\n')
   }
 
-  for (const b of blocks) lines.push(...blockLines(b, opts))
+  // Blocks are separated by one blank line so each sentence stands apart on
+  // the lens (the blank counts toward the 9-line body; leading/trailing blanks
+  // from the window are dropped).
+  for (const b of blocks) {
+    const bl = blockLines(b, opts)
+    if (!bl.length) continue
+    if (lines.length) lines.push('')
+    lines.push(...bl)
+  }
   if (!lines.length) return opts.placeholder ?? ''
-  return lines.slice(-opts.maxLines).join('\n')
+  const out = lines.slice(-opts.maxLines)
+  while (out.length && out[0] === '') out.shift()
+  while (out.length && out[out.length - 1] === '') out.pop()
+  return out.join('\n')
 }

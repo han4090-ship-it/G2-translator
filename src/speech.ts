@@ -13,32 +13,73 @@
 //
 // Verified live on 2026-12-18: 200 + audio/mpeg for en, ko, vi, ja with
 // CORS `access-control-allow-origin: *`, so a WebView fetch can read it.
+//
+// Voice gender (v0.1.4): the user picks 남자 목소리 / 여자 목소리 and every
+// partner language maps to a male and a female Soniox voice. Soniox's tts-rt-v2
+// catalogue (GET https://api.soniox.com/v1/shared-voices?model=tts-rt-v2)
+// lists 200 voices (119 male / 81 female) and every voice is documented to
+// speak all 60+ supported languages. All 18 × 2 voices below were called live
+// on 2026-12-18 (HTTP 200, audio/mpeg, mp3, CORS *) — see scripts/tts-smoke.mjs.
+//
+// Where the catalogue has no voice of that gender with the language's native
+// accent, the nearest regional voice of the same gender is used (documented in
+// the comments below): Vietnamese/Thai/Tagalog male → Indonesian male (Bayu),
+// Russian/Ukrainian female → the only Slavic-accent female (Yana, Bulgarian),
+// Thai female → Indonesian female (Sari), Turkish male/female → Daniel/Emma
+// (no Turkish-accent voice in the catalogue).
 
 import { languageInfo, type PartnerLang } from './languages'
 
 export const SONIOX_TTS_URL = 'https://tts-rt.soniox.com/tts'
 export const SONIOX_TTS_MODEL = 'tts-rt-v2'
 
-/** Voice used per language when the setting does not name one. */
-export const AUTO_TTS_VOICE: Record<PartnerLang, string> = {
-  en: 'Emma',
-  vi: 'Huong',
-  ja: 'Aoi',
-  zh: 'Wei',
-  ru: 'Andrei',
-  uk: 'Taras',
-  tl: 'Reyna',
-  th: 'Emma',
-  id: 'Sari',
-  ms: 'Aiman',
-  es: 'Alonso',
-  fr: 'Mathieu',
-  de: 'Jonas',
-  it: 'Riccardo',
-  pt: 'Thiago',
-  ar: 'Rania',
-  hi: 'Aarav',
-  tr: 'Emma',
+export type VoiceGender = 'male' | 'female'
+
+/** Voice used when nothing else is chosen (the app's user is male). */
+export const DEFAULT_TTS_GENDER: VoiceGender = 'male'
+
+/** Male Soniox voice per partner language. */
+export const MALE_TTS_VOICE: Record<PartnerLang, string> = {
+  en: 'Daniel', // British male, clear low baritone
+  vi: 'Bayu', // no Vietnamese male voice → Indonesian male fallback
+  ja: 'Kenji', // Japanese male, polite and everyday
+  zh: 'Wei', // Mandarin male
+  ru: 'Andrei', // neutral Russian male
+  uk: 'Taras', // Ukrainian male
+  tl: 'Bayu', // no Filipino male voice → Indonesian male fallback
+  th: 'Bayu', // no Thai voice → Indonesian male fallback
+  id: 'Bayu', // Indonesian male
+  ms: 'Aiman', // Malay male
+  es: 'Alonso', // Spanish (Latin American) male
+  fr: 'Mathieu', // French male
+  de: 'Jonas', // German male
+  it: 'Riccardo', // Italian male
+  pt: 'Thiago', // Brazilian Portuguese male
+  ar: 'Faisal', // Arabic male
+  hi: 'Aarav', // Hindi male
+  tr: 'Daniel', // no Turkish-accent voice → clear British male fallback
+}
+
+/** Female Soniox voice per partner language. */
+export const FEMALE_TTS_VOICE: Record<PartnerLang, string> = {
+  en: 'Emma', // British female
+  vi: 'Huong', // Vietnamese female
+  ja: 'Aoi', // Japanese female
+  zh: 'Meilin', // Mandarin female
+  ru: 'Yana', // no Russian female voice → only Slavic female (Bulgarian)
+  uk: 'Yana', // no Ukrainian female voice → only Slavic female (Bulgarian)
+  tl: 'Reyna', // Filipino female
+  th: 'Sari', // no Thai voice → Indonesian female fallback
+  id: 'Sari', // Indonesian female
+  ms: 'Nurul', // Malay female
+  es: 'Lucia', // Spanish female
+  fr: 'Celine', // French female
+  de: 'Annika', // German female
+  it: 'Giulia', // Italian female
+  pt: 'Juliana', // Brazilian Portuguese female
+  ar: 'Rania', // Modern Standard Arabic female
+  hi: 'Priya', // Indian English female
+  tr: 'Emma', // no Turkish-accent voice → British female fallback
 }
 
 /** How long to wait for the system voice to actually start before falling back. */
@@ -60,8 +101,10 @@ export interface TtsResult {
 export interface SpeakOptions {
   /** Soniox API key for the fallback voice. Empty → fallback unavailable. */
   apiKey?: string
-  /** Soniox voice name; empty → AUTO_TTS_VOICE for the language. */
+  /** Soniox voice name; empty → the language's voice for `voiceGender`. */
   voice?: string
+  /** 남자 목소리 / 여자 목소리 when `voice` is empty. Default male. */
+  voiceGender?: VoiceGender
   /** Injection points for tests. */
   fetchFn?: typeof fetch
   createAudio?: (src: string) => HTMLAudioElement
@@ -82,8 +125,10 @@ export function hasVoiceFor(lang: PartnerLang): boolean {
   return !!voiceFor(lang)
 }
 
-export function ttsVoiceFor(lang: PartnerLang, voice?: string): string {
-  return (voice ?? '').trim() || AUTO_TTS_VOICE[lang]
+export function ttsVoiceFor(lang: PartnerLang, voice?: string, gender: VoiceGender = DEFAULT_TTS_GENDER): string {
+  const custom = (voice ?? '').trim()
+  if (custom) return custom
+  return gender === 'female' ? FEMALE_TTS_VOICE[lang] : MALE_TTS_VOICE[lang]
 }
 
 // ── Playback state ──────────────────────────────────────────────────────────
@@ -279,7 +324,7 @@ async function playSoniox(
   apiKey: string,
   opts: SpeakOptions,
 ): Promise<TtsResult> {
-  const voice = ttsVoiceFor(lang, opts.voice)
+  const voice = ttsVoiceFor(lang, opts.voice, opts.voiceGender)
   const speed = clampSpeed(rate)
   const key = `${lang}\u0000${voice}\u0000${speed}\u0000${text}`
   let url = audioCache.get(key)

@@ -147,11 +147,12 @@ describe('app flow (browser preview, 듣기 자동 감지 on)', () => {
     expect(speakSock.readyState).toBe(3)
     listenSock.open()
     expect(configOf(listenSock).translation).toEqual({ type: 'one_way', target_language: 'ko' })
-    // My block (Korean + foreign + reading) stays visible in the listening flow.
+    // My block (Korean + foreign + reading) stays visible in the listening flow,
+    // with one blank line separating it from the partner's block.
     await expect
       .poll(() => text('#lens-preview .lens-body'), { timeout: 2000 })
       .toBe(
-        "Where is the station?\n→ 역이 어디예요?\n저는 한 시간 정도 걸을 거예요.\nI'll walk for about an hour.\n▶ 아일 워크 포 어바웃 언 아워.",
+        "Where is the station?\n→ 역이 어디예요?\n\n저는 한 시간 정도 걸을 거예요.\nI'll walk for about an hour.\n▶ 아일 워크 포 어바웃 언 아워.",
       )
 
     // 5) The partner now answers in Vietnamese: still translated into Korean.
@@ -165,7 +166,7 @@ describe('app flow (browser preview, 듣기 자동 감지 on)', () => {
     await expect
       .poll(() => text('#lens-preview .lens-body'), { timeout: 3000 })
       .toBe(
-        "Where is the station?\n→ 역이 어디예요?\n저는 한 시간 정도 걸을 거예요.\nI'll walk for about an hour.\n▶ 아일 워크 포 어바웃 언 아워.\nNhà ga ở đằng kia.\n→ 역은 저쪽에 있어요.",
+        "Where is the station?\n→ 역이 어디예요?\n\n저는 한 시간 정도 걸을 거예요.\nI'll walk for about an hour.\n▶ 아일 워크 포 어바웃 언 아워.\n\nNhà ga ở đằng kia.\n→ 역은 저쪽에 있어요.",
       )
     expect(text('#log')).toContain('상대 (English)')
 

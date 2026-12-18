@@ -102,6 +102,14 @@
           <input id="set-rate" type="range" min="0.5" max="1.5" step="0.1" />
         </label>
         <label>
+          목소리
+          <select id="set-gender">
+            <option value="male">남자 목소리</option>
+            <option value="female">여자 목소리</option>
+          </select>
+          <small>내 말 번역을 읽어줄 때 남자·여자 목소리 중 고릅니다. 고르는 즉시 반영되며, 휴대폰 내장 음성이 없을 때 쓰는 Soniox 음성에 적용됩니다.</small>
+        </label>
+        <label>
           마이크
           <select id="set-mic">
             <option value="glasses">안경 마이크</option>
@@ -119,10 +127,10 @@
             <input id="set-gmodel" type="text" autocomplete="off" spellcheck="false" />
           </label>
           <label>
-            읽어주기 목소리 (Soniox 음성)
-            <input id="set-voice" type="text" autocomplete="off" spellcheck="false" placeholder="비우면 언어별 자동 (영어 Emma · 중국어 Wei · 러시아어 Andrei …)" />
+            읽어주기 목소리 (Soniox 음성 직접 지정)
+            <input id="set-voice" type="text" autocomplete="off" spellcheck="false" placeholder="비우면 위 ‘목소리’ 선택에 맞는 언어별 기본 음성 (예: 영어 남자 Daniel · 여자 Emma)" />
           </label>
-          <small>보통은 바꿀 필요가 없습니다. 연결 오류가 나면 Soniox 콘솔에서 최신 실시간 모델 이름을 확인하세요.</small>
+          <small>보통은 바꿀 필요가 없습니다. 여기에 이름을 넣으면 위 목소리(남자/여자) 선택보다 우선합니다. 연결 오류가 나면 Soniox 콘솔에서 최신 실시간 모델 이름을 확인하세요.</small>
         </details>
         <button type="submit" class="primary">저장하고 다시 연결</button>
         <p id="save-note" class="note"></p>

@@ -11,6 +11,7 @@ describe('settings', () => {
     expect(DEFAULT_SETTINGS.autoDetectListen).toBe(true)
     expect(DEFAULT_SETTINGS.geminiKey).toBe('')
     expect(DEFAULT_SETTINGS.apiKey).toBe('')
+    expect(DEFAULT_SETTINGS.voiceGender).toBe('male')
   })
 
   it('keeps valid values and trims keys', () => {
@@ -22,6 +23,7 @@ describe('settings', () => {
         showMine: false,
         autoSpeak: true,
         speechRate: 1.2,
+        voiceGender: 'female',
         micSource: 'phone',
         model: 'stt-rt-v6',
         geminiModel: 'gemini-flash-lite-latest',
@@ -33,7 +35,16 @@ describe('settings', () => {
     expect(s.showMine).toBe(false)
     expect(s.autoSpeak).toBe(true)
     expect(s.speechRate).toBe(1.2)
+    expect(s.voiceGender).toBe('female')
     expect(s.micSource).toBe('phone')
+  })
+
+  it('defaults 목소리 to 남자 and repairs an unknown gender', () => {
+    // Old saved settings have no voiceGender: 남자 목소리 is the new default.
+    expect(parseSettings(JSON.stringify({ apiKey: 'sk-abc' })).voiceGender).toBe('male')
+    expect(parseSettings(JSON.stringify({ voiceGender: 'female' })).voiceGender).toBe('female')
+    expect(parseSettings(JSON.stringify({ voiceGender: 'robot' })).voiceGender).toBe('male')
+    expect(parseSettings('{not json').voiceGender).toBe('male')
   })
 
   it('keeps 듣기 자동 감지 on unless it is explicitly turned off', () => {

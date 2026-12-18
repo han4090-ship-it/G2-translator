@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { FEMALE_TTS_VOICE, MALE_TTS_VOICE } from '../src/speech'
 import { FakeWebSocket } from './helpers/fake-socket'
 
 const text = (sel: string) => document.querySelector(sel)?.textContent ?? ''
@@ -49,6 +50,13 @@ describe('읽어주기 in the Even-app-like WebView', () => {
     expect(speakBtn.hidden).toBe(false)
     expect(text('#tts-note')).toContain('Soniox')
     expect(text('#tts-note')).toContain('$0.70')
+    expect(text('#tts-note')).toContain('남자 목소리')
+
+    // 목소리 선택: 남자 목소리 (default) / 여자 목소리, right below 읽기 속도.
+    const gender = document.querySelector('#set-gender') as HTMLSelectElement
+    expect(gender).not.toBeNull()
+    expect([...gender.options].map((o) => o.textContent)).toEqual(['남자 목소리', '여자 목소리'])
+    expect(gender.value).toBe('male')
 
     sock.message({
       tokens: [
@@ -66,8 +74,19 @@ describe('읽어주기 in the Even-app-like WebView', () => {
     expect(url).toBe('https://tts-rt.soniox.com/tts')
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer sk-test')
     const body = JSON.parse(String(init.body))
-    expect(body).toMatchObject({ model: 'tts-rt-v2', language: 'en', audio_format: 'mp3' })
+    expect(body).toMatchObject({ model: 'tts-rt-v2', language: 'en', audio_format: 'mp3', voice: MALE_TTS_VOICE.en })
     expect(body.text).toBe("I'll walk for about an hour.")
+
+    // Switching to 여자 목소리 applies immediately (no 저장 button needed) and
+    // the next read uses the female voice for the same sentence.
+    gender.value = 'female'
+    gender.dispatchEvent(new Event('change', { bubbles: true }))
+    expect(text('#tts-note')).toContain('여자 목소리')
+    expect(text('#tts-note')).toContain(FEMALE_TTS_VOICE.en)
+    click('#speak-btn')
+    await expect.poll(() => fetchMock.mock.calls.length, { timeout: 3000 }).toBeGreaterThan(1)
+    const [, init2] = fetchMock.mock.calls[fetchMock.mock.calls.length - 1] as unknown as [string, RequestInit]
+    expect(JSON.parse(String(init2.body))).toMatchObject({ voice: FEMALE_TTS_VOICE.en })
   })
 
   it('reads automatically after my sentence when 자동 읽어주기 is on', async () => {

@@ -6,7 +6,7 @@ import { languageInfo, type PartnerLang } from './languages'
 import { buildBlocks, type LensBlock, type LensMode } from './lens'
 import type { PronResult } from './pronounce'
 import type { MicSource, Settings } from './settings'
-import { hasVoiceFor, speechAvailable } from './speech'
+import { hasVoiceFor, speechAvailable, ttsVoiceFor, type VoiceGender } from './speech'
 import type { TranscriptView } from './transcript'
 
 export type StatusKind = 'idle' | 'connecting' | 'live' | 'paused' | 'error'
@@ -17,6 +17,8 @@ export interface UiHandlers {
   onToggleMode: () => void
   onClear: () => void
   onSpeak: (text: string) => void
+  /** 목소리 선택을 바꿨을 때 즉시 반영(설정 저장). 스트림은 다시 연결하지 않음. */
+  onVoiceChange?: (gender: VoiceGender) => void
 }
 
 export interface UiContext {
@@ -69,6 +71,7 @@ export function mountUi(settings: Settings, isReal: boolean, h: UiHandlers): voi
       autoDetectListen: $<HTMLInputElement>('#set-auto').checked,
       autoSpeak: $<HTMLInputElement>('#set-speak').checked,
       speechRate: Number($<HTMLInputElement>('#set-rate').value) || current.speechRate,
+      voiceGender: $<HTMLSelectElement>('#set-gender').value as VoiceGender,
       ttsVoice: $<HTMLInputElement>('#set-voice').value.trim(),
       micSource: micSel.value as MicSource,
       model: $<HTMLInputElement>('#set-model').value.trim() || current.model,
@@ -82,6 +85,13 @@ export function mountUi(settings: Settings, isReal: boolean, h: UiHandlers): voi
     const lang = $<HTMLSelectElement>('#set-lang').value as PartnerLang
     updateTtsNote({ ...current, partnerLang: lang })
   })
+  $<HTMLSelectElement>('#set-gender').addEventListener('change', () => {
+    const gender = $<HTMLSelectElement>('#set-gender').value as VoiceGender
+    const next: Settings = { ...current, voiceGender: gender }
+    current = next
+    updateTtsNote(next)
+    handlers.onVoiceChange?.(gender)
+  })
   if (speechAvailable()) {
     window.speechSynthesis.addEventListener?.('voiceschanged', () => {
       updateTtsNote({ ...current, partnerLang: $<HTMLSelectElement>('#set-lang').value as PartnerLang })
@@ -89,6 +99,12 @@ export function mountUi(settings: Settings, isReal: boolean, h: UiHandlers): voi
   }
   updateTtsNote(settings)
   if (!settings.apiKey) $<HTMLDetailsElement>('#settings-box').open = true
+}
+
+function voiceLabel(s: Settings): string {
+  const name = ttsVoiceFor(s.partnerLang, s.ttsVoice, s.voiceGender)
+  if (s.ttsVoice.trim()) return `직접 지정 ${name}`
+  return `${s.voiceGender === 'female' ? '여자' : '남자'} 목소리 · ${name}`
 }
 
 /**
@@ -105,12 +121,12 @@ function updateTtsNote(s: Settings): void {
   }
   if (!speechAvailable()) {
     note.textContent = s.apiKey
-      ? '이 화면에는 휴대폰 내장 음성이 없어 Soniox 음성으로 읽어줍니다. 생성한 음성 기준 약 $0.70/시간이 본인 Soniox 계정에 청구됩니다.'
+      ? `이 화면에는 휴대폰 내장 음성이 없어 Soniox 음성(${voiceLabel(s)})으로 읽어줍니다. 생성한 음성 기준 약 $0.70/시간이 본인 Soniox 계정에 청구됩니다.`
       : '이 화면에는 휴대폰 내장 음성이 없습니다. 설정의 Soniox API 키를 넣으면 Soniox 음성으로 읽어줍니다.'
     return
   }
   note.textContent = s.apiKey
-    ? `${languageInfo(s.partnerLang).koreanName} 내장 음성이 없어 Soniox 음성으로 읽어줍니다. 생성한 음성 기준 약 $0.70/시간이 본인 Soniox 계정에 청구됩니다.`
+    ? `${languageInfo(s.partnerLang).koreanName} 내장 음성이 없어 Soniox 음성(${voiceLabel(s)})으로 읽어줍니다. 생성한 음성 기준 약 $0.70/시간이 본인 Soniox 계정에 청구됩니다.`
     : `${languageInfo(s.partnerLang).koreanName} 음성이 휴대폰에 설치되어 있지 않습니다. 설정의 Soniox API 키를 넣으면 Soniox 음성으로 읽어줍니다.`
 }
 
@@ -124,6 +140,7 @@ export function fillSettings(s: Settings, isReal: boolean): void {
   $<HTMLInputElement>('#set-auto').checked = s.autoDetectListen
   $<HTMLInputElement>('#set-speak').checked = s.autoSpeak
   $<HTMLInputElement>('#set-rate').value = String(s.speechRate)
+  $<HTMLSelectElement>('#set-gender').value = s.voiceGender
   $<HTMLInputElement>('#set-voice').value = s.ttsVoice
   $<HTMLSelectElement>('#set-mic').value = isReal ? (s.micSource === 'phone' ? 'phone' : 'glasses') : 'browser'
 }

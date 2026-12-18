@@ -5,11 +5,18 @@
 // Sends exactly what src/speech.ts sends from the Even app's WebView:
 //   POST https://tts-rt.soniox.com/tts
 //   Authorization: Bearer <key>, Content-Type: application/json
-//   { model: tts-rt-v2, language, voice, audio_format: 'mp3', speed, text }
-// and checks that real mp3 bytes come back for each partner language. It also
-// checks that a wrong key is refused with 401 and that the response carries the
-// CORS header a WebView needs. The key is read from the environment and never
-// printed.
+//   { model: tts-rt-v2, language, voice, audio_format: 'mp3', sample_rate,
+//     speed, text }
+// and checks that real mp3 bytes come back for every partner language, for both
+// the male and the female voice (MALE_TTS_VOICE / FEMALE_TTS_VOICE are read
+// from src/speech.ts so this script always tests the app's real mapping). It
+// also checks that a wrong key is refused with 401 and that the response
+// carries the CORS header a WebView needs. The key is read from the environment
+// and never printed.
+
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname, resolve } from 'node:path'
 
 const TTS_URL = 'https://tts-rt.soniox.com/tts'
 const MODEL = 'tts-rt-v2'
@@ -21,25 +28,45 @@ if (!key) {
   process.exit(2)
 }
 
+/** Reads `export const NAME: Record<PartnerLang, string> = { en: '...' }` from src/speech.ts. */
+function readVoiceMap(source, name) {
+  const start = source.indexOf(`export const ${name}`)
+  if (start < 0) throw new Error(`${name} not found in src/speech.ts`)
+  const open = source.indexOf('{', start)
+  const close = source.indexOf('}', open)
+  const body = source.slice(open + 1, close)
+  const map = {}
+  for (const line of body.split('\n')) {
+    const m = /^\s*([a-z]{2})\s*:\s*'([^']+)'/.exec(line)
+    if (m) map[m[1]] = m[2]
+  }
+  return map
+}
+
+const here = dirname(fileURLToPath(import.meta.url))
+const speechSource = readFileSync(resolve(here, '../src/speech.ts'), 'utf8')
+const MALE = readVoiceMap(speechSource, 'MALE_TTS_VOICE')
+const FEMALE = readVoiceMap(speechSource, 'FEMALE_TTS_VOICE')
+
 const CASES = [
-  ['en', 'Emma', "I'll walk for about an hour."],
-  ['vi', 'Huong', 'Tôi sẽ đi bộ khoảng một giờ.'],
-  ['ja', 'Aoi', '一時間ほど歩きます。'],
-  ['zh', 'Wei', '我打算走一个小时左右。'],
-  ['ru', 'Andrei', 'Я буду идти около часа.'],
-  ['uk', 'Taras', 'Я йтиму близько години.'],
-  ['tl', 'Reyna', 'Maglalakad ako ng mga isang oras.'],
-  ['th', 'Emma', 'ฉันจะเดินประมาณหนึ่งชั่วโมง'],
-  ['id', 'Sari', 'Saya akan berjalan sekitar satu jam.'],
-  ['ms', 'Aiman', 'Saya akan berjalan kira-kira satu jam.'],
-  ['es', 'Alonso', 'Voy a caminar como una hora.'],
-  ['fr', 'Mathieu', 'Je vais marcher pendant environ une heure.'],
-  ['de', 'Jonas', 'Ich gehe etwa eine Stunde zu Fuß.'],
-  ['it', 'Riccardo', 'Camminerò per circa un\'ora.'],
-  ['pt', 'Thiago', 'Vou caminhar por cerca de uma hora.'],
-  ['ar', 'Rania', 'سأمشي لمدة ساعة تقريبًا.'],
-  ['hi', 'Aarav', 'मैं लगभग एक घंटे चलूँगा।'],
-  ['tr', 'Emma', 'Yaklaşık bir saat yürüyeceğim.'],
+  ['en', "I'll walk for about an hour."],
+  ['vi', 'Tôi sẽ đi bộ khoảng một giờ.'],
+  ['ja', '一時間ほど歩きます。'],
+  ['zh', '我打算走一个小时左右。'],
+  ['ru', 'Я буду идти около часа.'],
+  ['uk', 'Я йтиму близько години.'],
+  ['tl', 'Maglalakad ako ng mga isang oras.'],
+  ['th', 'ฉันจะเดินประมาณหนึ่งชั่วโมง'],
+  ['id', 'Saya akan berjalan sekitar satu jam.'],
+  ['ms', 'Saya akan berjalan kira-kira satu jam.'],
+  ['es', 'Voy a caminar como una hora.'],
+  ['fr', 'Je vais marcher pendant environ une heure.'],
+  ['de', 'Ich gehe etwa eine Stunde zu Fuß.'],
+  ['it', 'Camminerò per circa un\'ora.'],
+  ['pt', 'Vou caminhar por cerca de uma hora.'],
+  ['ar', 'سأمشي لمدة ساعة تقريبًا.'],
+  ['hi', 'मैं लगभग एक घंटे चलूँगा।'],
+  ['tr', 'Yaklaşık bir saat yürüyeceğim.'],
 ]
 
 async function speak(lang, voice, text, apiKey, speed = 0.9) {
@@ -73,16 +100,27 @@ async function speak(lang, voice, text, apiKey, speed = 0.9) {
 }
 
 let ok = true
-for (const [lang, voice, text] of CASES) {
-  const r = await speak(lang, voice, text, key)
-  const good = r.status === 200 && r.type?.startsWith('audio/') && r.bytes > 1000 && r.mp3 === true && r.cors === '*'
-  if (!good) ok = false
-  console.log(JSON.stringify({ ...r, ok: good }))
+let checked = 0
+for (const [lang, text] of CASES) {
+  for (const [gender, map] of [['male', MALE], ['female', FEMALE]]) {
+    const voice = map[lang]
+    if (!voice) {
+      ok = false
+      console.log(JSON.stringify({ lang, gender, ok: false, error: 'no voice mapped' }))
+      continue
+    }
+    const r = await speak(lang, voice, text, key)
+    const good = r.status === 200 && r.type?.startsWith('audio/') && r.bytes > 1000 && r.mp3 === true && r.cors === '*'
+    if (!good) ok = false
+    checked++
+    console.log(JSON.stringify({ ...r, gender, ok: good }))
+  }
 }
 
-const bad = await speak('en', 'Emma', 'Hello.', 'sk-invalid-smoke-test-key')
+const bad = await speak('en', MALE.en, 'Hello.', 'sk-invalid-smoke-test-key')
 const badOk = bad.status === 401
 if (!badOk) ok = false
 console.log(JSON.stringify({ badKeyCheck: { status: bad.status, ok: badOk } }))
+console.log(JSON.stringify({ summary: { checked, ok } }))
 
 process.exit(ok ? 0 : 1)

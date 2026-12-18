@@ -133,6 +133,7 @@ function readAloud(text: string): void {
   void speakForeign(text, settings.partnerLang, settings.speechRate, {
     apiKey: settings.apiKey.trim(),
     voice: settings.ttsVoice,
+    voiceGender: settings.voiceGender,
   }).then((result) => {
     if (!result.ok && result.message) showPronNote(result.message)
   })
@@ -541,6 +542,12 @@ mountUi(settings, glasses.isReal, {
     scheduleRender()
   },
   onSpeak: (text) => readAloud(text),
+  onVoiceChange: (gender) => {
+    // 목소리 선택은 스트림을 건드리지 않고 바로 저장·반영합니다.
+    settings = { ...settings, voiceGender: gender }
+    void glasses.setItem(SETTINGS_KEY, JSON.stringify(settings)).catch((err) => console.warn('[settings] save failed', err))
+    scheduleRender()
+  },
 })
 
 // The glasses page must exist before the glasses mic can be opened.
