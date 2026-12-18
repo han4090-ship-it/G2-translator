@@ -4,8 +4,8 @@
 // Layout (576×288 canvas, 2 containers):
 //   status container: 듣는 중 · 탭: 말하기  /  ● 말하세요 · 탭: 끝
 //   body container (9 lines):
-//     듣기: partner's Korean subtitles accumulate; my blocks read
-//           "<foreign sentence>" + "▶ <한글 발음>"
+//     듣기: partner's blocks read "<foreign original>" + "→ <한국어 번역>";
+//           my blocks read "<foreign sentence>" + "▶ <한글 발음>"
 //     말하기: only my current block (foreign sentence + ▶ 한글 발음)
 
 import type { PartnerLang } from './languages'
@@ -42,8 +42,14 @@ export interface LensRenderOptions {
 
 export const PRON_PREFIX = '▶ '
 
+/** Prefix for the Korean translation shown under the partner's original. */
+export const TRANSLATION_PREFIX = '→ '
+
 /** Lines reserved at most for my Korean original above the foreign sentence. */
 export const KOREAN_MAX_LINES = 3
+
+/** Lines reserved at most for the partner's original above the Korean translation. */
+export const PARTNER_ORIGINAL_MAX_LINES = 3
 
 export function buildBlocks(view: TranscriptView): LensBlock[] {
   const out: LensBlock[] = []
@@ -145,9 +151,17 @@ function meParts(
 export function blockLines(block: LensBlock, opts: LensRenderOptions): string[] {
   const { maxWidth, measure } = opts
   if (block.speaker === 'other') {
-    const text = block.translation.trim() ? block.translation : block.pending ? '…' : ''
-    if (!text) return []
-    return wrapParagraphs(text, maxWidth, measure)
+    // The partner's speech: their original, then "→ 한국어 번역" right below it.
+    // While only one side is in yet (interim recognition, or a sentence in a
+    // language Soniox only transcribes), show whichever part we have.
+    const original = wrapParagraphs(block.original.trim(), maxWidth, measure)
+    const translationText = block.translation.trim()
+    const translation = translationText
+      ? wrapParagraphs(TRANSLATION_PREFIX + translationText, maxWidth, measure)
+      : []
+    if (translation.length) return [...original.slice(0, PARTNER_ORIGINAL_MAX_LINES), ...translation]
+    if (original.length) return original
+    return block.pending ? ['…'] : []
   }
   // My speech: what I said (Korean), then the foreign sentence, then ▶ 한글 발음.
   // The Korean stays with the block instead of being replaced by the translation.

@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { renderLens, wrap, PRON_PREFIX, type LensRenderOptions } from '../src/lens'
+import {
+  blockLines,
+  renderLens,
+  wrap,
+  PARTNER_ORIGINAL_MAX_LINES,
+  PRON_PREFIX,
+  TRANSLATION_PREFIX,
+  type LensBlock,
+  type LensRenderOptions,
+} from '../src/lens'
 import { Transcript } from '../src/transcript'
 
 const measure = (t: string) => [...t].length * 10 // 55 chars per line at 552px
@@ -18,7 +27,7 @@ function opts(over: Partial<LensRenderOptions> = {}): LensRenderOptions {
 }
 
 describe('lens rendering', () => {
-  it('listening: accumulates Korean subtitles of the partner', () => {
+  it('listening: shows the partner original with → Korean translation below it', () => {
     const t = new Transcript('en')
     t.apply([
       { text: 'Where is', language: 'en', translation_status: 'original', is_final: true },
@@ -31,7 +40,54 @@ describe('lens rendering', () => {
       { text: '<end>', is_final: true },
     ])
     const body = renderLens(t.view(), opts())
-    expect(body).toBe('역이 어디예요?\n가까워요.')
+    expect(body).toBe(
+      `Where is the station?\n${TRANSLATION_PREFIX}역이 어디예요?\nIt is near.\n${TRANSLATION_PREFIX}가까워요.`,
+    )
+  })
+
+  it('shows the partner original alone while the Korean translation is still pending', () => {
+    const t = new Transcript('en')
+    // Interim recognition only.
+    t.apply([{ text: 'Where is the station?', language: 'en', translation_status: 'original', is_final: false }])
+    expect(renderLens(t.view(), opts())).toBe('Where is the station?')
+    // Final original, translation has not arrived yet.
+    t.apply([{ text: 'Where is the station?', language: 'en', translation_status: 'original', is_final: true }])
+    expect(renderLens(t.view(), opts())).toBe('Where is the station?')
+  })
+
+  it('shows the partner translation alone when no original has arrived', () => {
+    const t = new Transcript('en')
+    t.apply([{ text: '역이 어디예요?', translation_status: 'translation', source_language: 'en', is_final: true }])
+    expect(renderLens(t.view(), opts())).toBe(`${TRANSLATION_PREFIX}역이 어디예요?`)
+  })
+
+  it('caps the partner original above the Korean translation', () => {
+    const t = new Transcript('en')
+    const original = Array.from({ length: 40 }, (_, i) => `word${i + 1}`).join(' ')
+    t.apply([
+      { text: original, language: 'en', translation_status: 'original', is_final: true },
+      { text: '번역입니다.', translation_status: 'translation', source_language: 'en', is_final: true },
+      { text: '<end>', is_final: true },
+    ])
+    const originalLines = wrap(original, 550, measure)
+    expect(originalLines.length).toBeGreaterThan(PARTNER_ORIGINAL_MAX_LINES)
+    const lines = renderLens(t.view(), opts()).split('\n')
+    expect(lines).toHaveLength(PARTNER_ORIGINAL_MAX_LINES + 1)
+    expect(lines.slice(0, PARTNER_ORIGINAL_MAX_LINES)).toEqual(originalLines.slice(0, PARTNER_ORIGINAL_MAX_LINES))
+    expect(lines[PARTNER_ORIGINAL_MAX_LINES]).toBe(`${TRANSLATION_PREFIX}번역입니다.`)
+  })
+
+  it('waits with … for a pending partner block that has no text yet', () => {
+    const block: LensBlock = {
+      id: -1,
+      speaker: 'other',
+      original: '',
+      translation: '',
+      ended: false,
+      pending: true,
+    }
+    expect(blockLines(block, opts())).toEqual(['…'])
+    expect(blockLines({ ...block, pending: false }, opts())).toEqual([])
   })
 
   it('speaking: keeps my Korean line above the foreign sentence and ▶ pronunciation', () => {
@@ -98,9 +154,12 @@ describe('lens rendering', () => {
     ])
     const body = renderLens(t.view(), opts({ partnerLang: 'ja', mode: 'speak', meMinId: 2, pronunciationOf: () => '' }))
     expect(body).toBe('家で休みます\n家で休みます\n▶ …')
-    // Listening mode shows both sides in order, with my block format kept.
+    // Listening mode shows both sides in order: partner original + → translation,
+    // then my block format kept.
     const listen = renderLens(t.view(), opts({ partnerLang: 'ja', pronunciationOf: () => '이에데 야스미마스' }))
-    expect(listen).toBe('오늘은 쉽니다\n家で休みます\n家で休みます\n▶ 이에데 야스미마스')
+    expect(listen).toBe(
+      `今日は休みます\n${TRANSLATION_PREFIX}오늘은 쉽니다\n家で休みます\n家で休みます\n${PRON_PREFIX}이에데 야스미마스`,
+    )
   })
 
   it('hides my blocks when showMine is off', () => {
@@ -113,7 +172,7 @@ describe('lens rendering', () => {
       { text: '천만에요.', translation_status: 'translation', source_language: 'en', is_final: true },
       { text: '<end>', is_final: true },
     ])
-    expect(renderLens(t.view(), opts({ showMine: false }))).toBe('천만에요.')
+    expect(renderLens(t.view(), opts({ showMine: false }))).toBe(`You are welcome.\n${TRANSLATION_PREFIX}천만에요.`)
     expect(renderLens(t.view(), opts({ showMine: false, mode: 'speak', meMinId: 1 }))).toContain('안경 표시가 꺼져')
   })
 
@@ -129,8 +188,8 @@ describe('lens rendering', () => {
     const body = renderLens(t.view(), opts())
     const lines = body.split('\n')
     expect(lines).toHaveLength(9)
-    expect(lines[lines.length - 1]).toBe('줄 20')
-    expect(lines[0]).toBe('줄 12')
+    expect(lines[lines.length - 1]).toBe(`${TRANSLATION_PREFIX}줄 20`)
+    expect(lines[0]).toBe(`${TRANSLATION_PREFIX}줄 16`)
   })
 
   it('falls back to the placeholder when empty or waiting in speak mode', () => {

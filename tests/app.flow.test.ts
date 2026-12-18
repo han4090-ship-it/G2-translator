@@ -87,7 +87,7 @@ describe('app flow (browser preview, 듣기 자동 감지 on)', () => {
     await expect.poll(() => text('#lens-preview .lens-status'), { timeout: 3000 }).toBe('듣는 중 · 탭: 말하기')
     expect(text('#status')).toBe('듣는 중 · 모든 언어 → 한국어 (말할 땐 영어)')
 
-    // 1) Partner speaks English → Korean subtitle accumulates on the lens.
+    // 1) Partner speaks English → original + → Korean subtitle on the lens.
     sock.message({
       tokens: [
         { text: 'Where is the station?', is_final: true, language: 'en', translation_status: 'original' },
@@ -95,7 +95,9 @@ describe('app flow (browser preview, 듣기 자동 감지 on)', () => {
         { text: '<end>', is_final: true, translation_status: 'none' },
       ],
     })
-    await expect.poll(() => text('#lens-preview .lens-body'), { timeout: 3000 }).toBe('역이 어디예요?')
+    await expect
+      .poll(() => text('#lens-preview .lens-body'), { timeout: 3000 })
+      .toBe('Where is the station?\n→ 역이 어디예요?')
     expect(text('#log')).toContain('상대 (English)')
 
     // 2) One tap → 말하기 mode. The session is reopened with the two_way config
@@ -148,7 +150,9 @@ describe('app flow (browser preview, 듣기 자동 감지 on)', () => {
     // My block (Korean + foreign + reading) stays visible in the listening flow.
     await expect
       .poll(() => text('#lens-preview .lens-body'), { timeout: 2000 })
-      .toBe("역이 어디예요?\n저는 한 시간 정도 걸을 거예요.\nI'll walk for about an hour.\n▶ 아일 워크 포 어바웃 언 아워.")
+      .toBe(
+        "Where is the station?\n→ 역이 어디예요?\n저는 한 시간 정도 걸을 거예요.\nI'll walk for about an hour.\n▶ 아일 워크 포 어바웃 언 아워.",
+      )
 
     // 5) The partner now answers in Vietnamese: still translated into Korean.
     listenSock.message({
@@ -160,7 +164,9 @@ describe('app flow (browser preview, 듣기 자동 감지 on)', () => {
     })
     await expect
       .poll(() => text('#lens-preview .lens-body'), { timeout: 3000 })
-      .toContain('역은 저쪽에 있어요.')
+      .toBe(
+        "Where is the station?\n→ 역이 어디예요?\n저는 한 시간 정도 걸을 거예요.\nI'll walk for about an hour.\n▶ 아일 워크 포 어바웃 언 아워.\nNhà ga ở đằng kia.\n→ 역은 저쪽에 있어요.",
+      )
     expect(text('#log')).toContain('상대 (English)')
 
     // 6) Tap to speak, tap again to end right away.
