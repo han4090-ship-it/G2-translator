@@ -74,6 +74,7 @@ export function mountUi(settings: Settings, isReal: boolean, h: UiHandlers): voi
       model: $<HTMLInputElement>('#set-model').value.trim() || current.model,
     }
     current = next
+    updateTtsNote(next)
     handlers.onSave(next)
     flash('#save-note', '저장했습니다. 다시 연결합니다.')
   })
