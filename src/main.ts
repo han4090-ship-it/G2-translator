@@ -10,7 +10,7 @@ import { renderLens, type LensBlock, type LensMode } from './lens'
 import { Pronouncer, type PronResult } from './pronounce'
 import { SETTINGS_KEY, parseSettings, type Settings } from './settings'
 import { startTranslationStream, type StreamStatus, type TranslationStream } from './soniox'
-import { speakForeign, stopSpeaking } from './speech'
+import { installSpeechUnlock, primeSpeech, speakForeign, stopSpeaking } from './speech'
 import { Transcript, type TranscriptView, type Utterance } from './transcript'
 import { mountUi, renderConversation, setMode, setPaused, setStatus as setPhoneStatus, showPronNote } from './ui'
 
@@ -34,6 +34,9 @@ let stream: TranslationStream | null = null
 let paused = false
 let micOn = false
 let shuttingDown = false
+/** Bumped by start/pause/shutdown so slow, stale work can tell it lost. */
+let controlEpoch = 0
+let micEpoch = 0
 let liveState: 'idle' | 'connecting' | 'live' | 'paused' | 'error' = 'idle'
 let mode: LensMode = 'listen'
 let speakSessionStartId = 0
@@ -118,8 +121,21 @@ function maybeAutoSpeak(view: TranscriptView): void {
   if (autoSpeakTimer) clearTimeout(autoSpeakTimer)
   autoSpeakTimer = setTimeout(() => {
     spokenId = target.id
-    speakForeign(text, settings.partnerLang, settings.speechRate)
+    readAloud(text)
   }, AUTO_SPEAK_SETTLE_MS)
+}
+
+/** Reads my translated sentence aloud (system voice, or Soniox when absent). */
+function readAloud(text: string): void {
+  // If this call comes from a button, start the shared player inside the tap
+  // so the WebView allows the Soniox audio that arrives a moment later.
+  primeSpeech()
+  void speakForeign(text, settings.partnerLang, settings.speechRate, {
+    apiKey: settings.apiKey.trim(),
+    voice: settings.ttsVoice,
+  }).then((result) => {
+    if (!result.ok && result.message) showPronNote(result.message)
+  })
 }
 
 // ── Render (debounced ~150 ms; BLE text writes are slow) ────────────────────
@@ -226,7 +242,7 @@ function exitSpeak(): void {
 function toggleMode(): void {
   if (shuttingDown) return
   if (paused) {
-    void resume()
+    resume()
     return
   }
   if (!stream) {
@@ -296,17 +312,26 @@ function stopStream(): void {
 }
 
 async function startMic(): Promise<boolean> {
-  micOn = await glasses.startMic(settings.micSource)
-  if (!micOn) {
+  const epoch = ++micEpoch
+  let ok = false
+  try {
+    ok = await glasses.startMic(settings.micSource)
+  } catch {
+    ok = false
+  }
+  if (epoch !== micEpoch) return false // a pause/stop superseded this request
+  micOn = ok
+  if (!ok) {
     const which = settings.micSource === 'phone' ? '휴대폰' : glasses.isReal ? '안경' : '이 컴퓨터의'
     setPhoneStatus('error', `${which} 마이크를 켜지 못했습니다. 권한과 연결 상태를 확인하세요.`)
     void showLensStatus('마이크를 켜지 못했습니다')
   }
-  return micOn
+  return ok
 }
 
 async function stopMic(): Promise<void> {
-  if (!micOn) return
+  // Invalidate an in-flight startMic so it cannot claim the mic afterwards.
+  micEpoch += 1
   micOn = false
   await glasses.stopMic()
 }
@@ -347,6 +372,7 @@ function onStreamStatus(status: StreamStatus, detail?: string): void {
 }
 
 async function start(): Promise<void> {
+  const epoch = ++controlEpoch
   stopStream()
   clearSpeakTimer()
   stopSpeaking()
@@ -358,13 +384,16 @@ async function start(): Promise<void> {
   if (!settings.apiKey.trim()) {
     liveState = 'error'
     setPhoneStatus('error', 'Soniox API 키를 입력하세요 (아래 설정).')
-    await showLensStatus('휴대폰에서 API 키를 입력하세요')
+    void showLensStatus('휴대폰에서 API 키를 입력하세요')
     return
   }
 
+  // The phone reacts immediately; the lens status and the glasses mic travel
+  // over BLE in the background, because one BLE call can take up to 4 s and
+  // must never hold the button state back.
   liveState = 'connecting'
   setPhoneStatus('connecting', '연결 중…')
-  await showLensStatus('연결 중…')
+  void showLensStatus('연결 중…')
   const holder: { ref: TranslationStream | null } = { ref: null }
   const next = startTranslationStream(
     {
@@ -395,30 +424,44 @@ async function start(): Promise<void> {
   )
   holder.ref = next
   stream = next
-  if (!micOn) await startMic()
+  if (epoch !== controlEpoch) {
+    // Paused while the socket was being opened: leave nothing running.
+    stopStream()
+    return
+  }
+  if (!micOn) void startMic()
 }
 
-async function pause(): Promise<void> {
+/**
+ * Stops at once from the wearer's point of view: the button and status flip
+ * synchronously, the socket closes synchronously, and the BLE mic-off is left
+ * to finish in the background (it can take seconds, and used to hold the
+ * button back).
+ */
+function pause(): void {
+  if (shuttingDown || paused) return
+  ++controlEpoch
   paused = true
   clearSpeakTimer()
   stopSpeaking()
   stopStream()
-  await stopMic()
   liveState = 'paused'
   setPaused(true)
   setPhoneStatus('paused', '일시정지됨 · 탭이나 버튼으로 다시 시작')
-  await showLensStatus('일시정지 · 탭: 다시 시작')
+  void showLensStatus('일시정지 · 탭: 다시 시작')
+  void stopMic()
 }
 
-async function resume(): Promise<void> {
-  await start()
+function resume(): void {
+  if (shuttingDown) return
+  void start()
 }
 
 function togglePause(): void {
   if (shuttingDown) return
-  if (paused) void resume()
+  if (paused) resume()
   else if (!stream) void start()
-  else void pause()
+  else pause()
 }
 
 async function shutdown(): Promise<void> {
@@ -442,11 +485,11 @@ async function handleForegroundEnter(): Promise<void> {
   if (shuttingDown || paused) return
   if (!settings.apiKey.trim()) return
   if (!stream || liveState === 'idle' || liveState === 'error') {
-    await start()
+    void start()
     return
   }
   // The host may have interrupted capture while backgrounded: ask again.
-  micOn = await glasses.startMic(settings.micSource)
+  void startMic()
   scheduleRender()
 }
 
@@ -459,6 +502,9 @@ glasses.onInput((input) => {
   else if (input === 'foregroundEnter') void handleForegroundEnter()
   else if (input === 'exit') cleanup()
 })
+
+// Any first tap anywhere unlocks the phone's audio for 자동 읽어주기.
+installSpeechUnlock()
 
 mountUi(settings, glasses.isReal, {
   onSave: async (next) => {
@@ -478,9 +524,9 @@ mountUi(settings, glasses.isReal, {
     if (`${next.geminiKey}\u0000${next.geminiModel}` !== prevGemini) meSettle.clear()
     lensBody = ''
     lensStatus = ''
-    await stopMic()
+    void stopMic()
     scheduleRender()
-    await start()
+    void start()
   },
   onTogglePause: () => togglePause(),
   onToggleMode: () => toggleMode(),
@@ -489,11 +535,7 @@ mountUi(settings, glasses.isReal, {
     meSettle.clear()
     scheduleRender()
   },
-  onSpeak: (text) => {
-    if (!speakForeign(text, settings.partnerLang, settings.speechRate)) {
-      setPhoneStatus('error', '음성 읽기를 쓸 수 없습니다.')
-    }
-  },
+  onSpeak: (text) => readAloud(text),
 })
 
 // The glasses page must exist before the glasses mic can be opened.

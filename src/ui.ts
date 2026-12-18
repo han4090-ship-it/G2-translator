@@ -69,6 +69,7 @@ export function mountUi(settings: Settings, isReal: boolean, h: UiHandlers): voi
       autoDetectListen: $<HTMLInputElement>('#set-auto').checked,
       autoSpeak: $<HTMLInputElement>('#set-speak').checked,
       speechRate: Number($<HTMLInputElement>('#set-rate').value) || current.speechRate,
+      ttsVoice: $<HTMLInputElement>('#set-voice').value.trim(),
       micSource: micSel.value as MicSource,
       model: $<HTMLInputElement>('#set-model').value.trim() || current.model,
     }
@@ -78,28 +79,38 @@ export function mountUi(settings: Settings, isReal: boolean, h: UiHandlers): voi
   })
   $<HTMLSelectElement>('#set-lang').addEventListener('change', () => {
     const lang = $<HTMLSelectElement>('#set-lang').value as PartnerLang
-    refreshVoiceNote(lang)
+    updateTtsNote({ ...current, partnerLang: lang })
   })
-  if (!speechAvailable()) {
-    $('#speak-btn').hidden = true
-    $('#tts-note').textContent = '이 화면에서는 음성 읽기를 쓸 수 없습니다.'
-  } else {
-    refreshVoiceNote(settings.partnerLang)
+  if (speechAvailable()) {
     window.speechSynthesis.addEventListener?.('voiceschanged', () => {
-      refreshVoiceNote($<HTMLSelectElement>('#set-lang').value as PartnerLang)
+      updateTtsNote({ ...current, partnerLang: $<HTMLSelectElement>('#set-lang').value as PartnerLang })
     })
   }
+  updateTtsNote(settings)
   if (!settings.apiKey) $<HTMLDetailsElement>('#settings-box').open = true
 }
 
-function refreshVoiceNote(lang: PartnerLang): void {
-  if (!speechAvailable()) return
+/**
+ * Says which voice reads my translation: the phone's own (free) or Soniox
+ * (paid, about $0.70 per generated hour). The Even app's Android WebView has
+ * no speechSynthesis, so there the Soniox voice is the path that sounds.
+ */
+function updateTtsNote(s: Settings): void {
   const note = $('#tts-note')
-  if (hasVoiceFor(lang)) {
-    note.textContent = ''
-  } else {
-    note.textContent = `${languageInfo(lang).koreanName} 음성이 휴대폰에 설치되어 있지 않으면 읽어주기가 소리가 나지 않을 수 있습니다.`
+  if (!note) return
+  if (speechAvailable() && hasVoiceFor(s.partnerLang)) {
+    note.textContent = '휴대폰에 설치된 음성으로 읽어줍니다 (무료).'
+    return
   }
+  if (!speechAvailable()) {
+    note.textContent = s.apiKey
+      ? '이 화면에는 휴대폰 내장 음성이 없어 Soniox 음성으로 읽어줍니다. 생성한 음성 기준 약 $0.70/시간이 본인 Soniox 계정에 청구됩니다.'
+      : '이 화면에는 휴대폰 내장 음성이 없습니다. 설정의 Soniox API 키를 넣으면 Soniox 음성으로 읽어줍니다.'
+    return
+  }
+  note.textContent = s.apiKey
+    ? `${languageInfo(s.partnerLang).koreanName} 내장 음성이 없어 Soniox 음성으로 읽어줍니다. 생성한 음성 기준 약 $0.70/시간이 본인 Soniox 계정에 청구됩니다.`
+    : `${languageInfo(s.partnerLang).koreanName} 음성이 휴대폰에 설치되어 있지 않습니다. 설정의 Soniox API 키를 넣으면 Soniox 음성으로 읽어줍니다.`
 }
 
 export function fillSettings(s: Settings, isReal: boolean): void {
@@ -112,6 +123,7 @@ export function fillSettings(s: Settings, isReal: boolean): void {
   $<HTMLInputElement>('#set-auto').checked = s.autoDetectListen
   $<HTMLInputElement>('#set-speak').checked = s.autoSpeak
   $<HTMLInputElement>('#set-rate').value = String(s.speechRate)
+  $<HTMLInputElement>('#set-voice').value = s.ttsVoice
   $<HTMLSelectElement>('#set-mic').value = isReal ? (s.micSource === 'phone' ? 'phone' : 'glasses') : 'browser'
 }
 

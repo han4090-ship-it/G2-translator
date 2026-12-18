@@ -81,10 +81,26 @@ export class Transcript {
     return 'other'
   }
 
-  /** Applies one Soniox response's tokens. Returns true when anything changed. */
+  /**
+   * Applies one Soniox response's tokens. Returns true when anything changed.
+   *
+   * Interim text is sticky: Soniox re-sends the non-final tokens with every
+   * response, but one response may carry only the translation while the next
+   * carries only the original (or the reverse). Rebuilding the interim from
+   * scratch made the Korean line vanish for a moment and come back — on the
+   * glasses that reads as "my words disappeared". A part the response does not
+   * mention keeps its previous text until a final token or <end> clears it.
+   */
   apply(tokens: SonioxToken[]): boolean {
-    const interim: Interim = { ...EMPTY_INTERIM }
     let changed = false
+    /** Interim text supplied by this response; undefined = not mentioned. */
+    let origPart: string | undefined
+    let trPart: string | undefined
+    let interimSpeaker: Speaker | null = null
+    /** Whose text this response finalized, so its stale interim can be dropped. */
+    let finalOrigSpeaker: Speaker | null = null
+    let finalTrSpeaker: Speaker | null = null
+    let ended = false
 
     for (const t of tokens) {
       const text = t.text ?? ''
@@ -97,6 +113,7 @@ export class Transcript {
             last.ended = true
             changed = true
           }
+          ended = true
         }
         continue
       }
@@ -107,9 +124,11 @@ export class Transcript {
           const target = this.lastOf(src) ?? this.open(src)
           target.translation += text
           changed = true
+          trPart = ''
+          finalTrSpeaker = src
         } else {
-          interim.translation += text
-          interim.speaker ??= src
+          interimSpeaker ??= src
+          trPart = (trPart ?? '') + text
         }
         continue
       }
@@ -121,18 +140,37 @@ export class Transcript {
         const target = cur && !cur.ended && cur.speaker === speaker ? cur : this.open(speaker)
         target.original += text
         changed = true
+        origPart = ''
+        finalOrigSpeaker = speaker
       } else {
-        interim.original += text
-        interim.speaker = speaker
+        interimSpeaker = speaker
+        origPart = (origPart ?? '') + text
       }
     }
 
-    if (
-      interim.speaker !== this.interim.speaker ||
-      interim.original !== this.interim.original ||
-      interim.translation !== this.interim.translation
-    ) {
-      this.interim = interim
+    const prev = this.interim
+    let next: Interim
+    if (ended) {
+      next = { ...EMPTY_INTERIM }
+    } else if (interimSpeaker) {
+      const sticky = interimSpeaker === prev.speaker
+      next = {
+        speaker: interimSpeaker,
+        original: origPart ?? (sticky ? prev.original : ''),
+        translation: trPart ?? (sticky ? prev.translation : ''),
+      }
+    } else if (prev.speaker) {
+      // No interim tokens in this response: keep what is still unfolding and
+      // drop only the part this response finalized.
+      const original = finalOrigSpeaker === prev.speaker ? '' : prev.original
+      const translation = finalTrSpeaker === prev.speaker ? '' : prev.translation
+      next = original || translation ? { speaker: prev.speaker, original, translation } : { ...EMPTY_INTERIM }
+    } else {
+      next = { ...EMPTY_INTERIM }
+    }
+
+    if (next.speaker !== prev.speaker || next.original !== prev.original || next.translation !== prev.translation) {
+      this.interim = next
       changed = true
     }
     return changed

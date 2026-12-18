@@ -34,10 +34,10 @@ describe('lens rendering', () => {
     expect(body).toBe('역이 어디예요?\n가까워요.')
   })
 
-  it('speaking: shows the foreign sentence followed by ▶ pronunciation', () => {
+  it('speaking: keeps my Korean line above the foreign sentence and ▶ pronunciation', () => {
     const t = new Transcript('en')
     t.apply([
-      { text: 'I walk for about an hour.', language: 'ko', translation_status: 'original', is_final: true },
+      { text: '저는 한 시간 정도 걸을 거예요.', language: 'ko', translation_status: 'original', is_final: true },
       { text: 'I walk for about an hour.', translation_status: 'translation', source_language: 'ko', is_final: true },
       { text: '<end>', is_final: true },
     ])
@@ -50,7 +50,38 @@ describe('lens rendering', () => {
         pronunciationOf: () => '아이 워크 포 어바웃 언 아워.',
       }),
     )
-    expect(body).toBe(`I walk for about an hour.\n${PRON_PREFIX}아이 워크 포 어바웃 언 아워.`)
+    expect(body).toBe(`저는 한 시간 정도 걸을 거예요.\nI walk for about an hour.\n${PRON_PREFIX}아이 워크 포 어바웃 언 아워.`)
+  })
+
+  it('keeps my sentence on the lens after 말하기 ends and after the phase switches', () => {
+    const t = new Transcript('en')
+    t.apply([
+      { text: '저는 한 시간 정도 걸을 거예요.', language: 'ko', translation_status: 'original', is_final: true },
+      { text: 'I walk for about an hour.', translation_status: 'translation', source_language: 'ko', is_final: true },
+      { text: '<end>', is_final: true },
+    ])
+    const pron = () => '아이 워크 포 어바웃 언 아워.'
+    // Still in 말하기 after <end>: the block stays exactly as it was.
+    expect(renderLens(t.view(), opts({ mode: 'speak', meMinId: 1, pronunciationOf: pron }))).toBe(
+      `저는 한 시간 정도 걸을 거예요.\nI walk for about an hour.\n${PRON_PREFIX}아이 워크 포 어바웃 언 아워.`,
+    )
+    // Back in 듣기: the same Korean line is still there, not cleared by the switch.
+    expect(renderLens(t.view(), opts({ pronunciationOf: pron }))).toContain('저는 한 시간 정도 걸을 거예요.')
+  })
+
+  it('gives the last lens lines to the reading when Korean and foreign are long', () => {
+    const t = new Transcript('en')
+    const korean = Array.from({ length: 12 }, (_, i) => `한국어${i + 1}`).join(' ')
+    t.apply([
+      { text: korean, language: 'ko', translation_status: 'original', is_final: true },
+      { text: 'This is the English sentence I have to read out loud.', translation_status: 'translation', source_language: 'ko', is_final: true },
+      { text: '<end>', is_final: true },
+    ])
+    const body = renderLens(t.view(), opts({ mode: 'speak', meMinId: 1, maxLines: 4, pronunciationOf: () => '디스 이즈 더 잉글리시.' }))
+    const lines = body.split('\n')
+    expect(lines).toHaveLength(4)
+    expect(lines[0]).toContain('한국어')
+    expect(lines).toContain('▶ 디스 이즈 더 잉글리시.')
   })
 
   it('speaking: shows only my current block and waits with ▶ … for the reading', () => {
@@ -66,10 +97,10 @@ describe('lens rendering', () => {
       { text: '<end>', is_final: true },
     ])
     const body = renderLens(t.view(), opts({ partnerLang: 'ja', mode: 'speak', meMinId: 2, pronunciationOf: () => '' }))
-    expect(body).toBe('家で休みます\n▶ …')
+    expect(body).toBe('家で休みます\n家で休みます\n▶ …')
     // Listening mode shows both sides in order, with my block format kept.
     const listen = renderLens(t.view(), opts({ partnerLang: 'ja', pronunciationOf: () => '이에데 야스미마스' }))
-    expect(listen).toBe('오늘은 쉽니다\n家で休みます\n▶ 이에데 야스미마스')
+    expect(listen).toBe('오늘은 쉽니다\n家で休みます\n家で休みます\n▶ 이에데 야스미마스')
   })
 
   it('hides my blocks when showMine is off', () => {

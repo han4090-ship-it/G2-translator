@@ -2,7 +2,7 @@
   "package_id": "com.hanhyeonho.g2translator",
   "edition": "202601",
   "name": "G2 양방향 통역",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "min_sdk_version": "0.0.16",
   "entrypoint": "index.html",
   "permissions": [
@@ -16,9 +16,16 @@
     },
     {
       "name": "network",
-      "desc": "음성을 Soniox 실시간 통역 서버로 보내고, 선택한 Gemini 키로 한글 발음을 만듭니다.",
-      "whitelist": ["wss://stt-rt.soniox.com", "https://generativelanguage.googleapis.com"]
+      "desc": "음성을 Soniox 실시간 통역 서버로 보내고, 폰에 내장 음성이 없을 때 Soniox 음성으로 읽어주며, 선택한 Gemini 키로 한글 발음을 만듭니다.",
+      "whitelist": [
+        "wss://stt-rt.soniox.com",
+        "https://generativelanguage.googleapis.com",
+        "https://tts-rt.soniox.com"
+      ]
     }
   ],
-  "supported_languages": ["ko", "en"]
+  "supported_languages": [
+    "ko",
+    "en"
+  ]
 }

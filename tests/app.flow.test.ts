@@ -124,9 +124,11 @@ describe('app flow (browser preview, 듣기 자동 감지 on)', () => {
         { text: '<end>', is_final: true, translation_status: 'none' },
       ],
     })
+    // My Korean original stays on the lens above the foreign sentence: it is
+    // not replaced by the translation.
     await expect
       .poll(() => text('#lens-preview .lens-body'), { timeout: 3000 })
-      .toBe("I'll walk for about an hour.\n▶ 아일 워크 포 어바웃 언 아워.")
+      .toBe("저는 한 시간 정도 걸을 거예요.\nI'll walk for about an hour.\n▶ 아일 워크 포 어바웃 언 아워.")
 
     // Phone "show to the other person" card mirrors it.
     expect(text('#show-foreign')).toBe("I'll walk for about an hour.")
@@ -143,10 +145,10 @@ describe('app flow (browser preview, 듣기 자동 감지 on)', () => {
     expect(speakSock.readyState).toBe(3)
     listenSock.open()
     expect(configOf(listenSock).translation).toEqual({ type: 'one_way', target_language: 'ko' })
-    // My block stays visible in the listening flow.
+    // My block (Korean + foreign + reading) stays visible in the listening flow.
     await expect
       .poll(() => text('#lens-preview .lens-body'), { timeout: 2000 })
-      .toBe("역이 어디예요?\nI'll walk for about an hour.\n▶ 아일 워크 포 어바웃 언 아워.")
+      .toBe("역이 어디예요?\n저는 한 시간 정도 걸을 거예요.\nI'll walk for about an hour.\n▶ 아일 워크 포 어바웃 언 아워.")
 
     // 5) The partner now answers in Vietnamese: still translated into Korean.
     listenSock.message({

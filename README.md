@@ -9,6 +9,22 @@ Soniox 실시간 WebSocket(`two_way`)으로 대화를 듣고, 내가 한국어�
 번역하고 `▶ 한글 발음`을 붙입니다(`two_way ko ⇄ X`). 끄면 예전처럼 단일 `two_way` 세션 하나로 동작합니다.
 한글 발음은 선택 입력인 무료 **Gemini API 키**가 있으면 자연스럽게, 없어도 기본 규칙(일본어 가나→한글, 베트남어, 영어 주요 단어)으로 동작합니다.
 
+**v0.1.2 실기 피드백 수정**
+
+1. **일시정지/재개가 즉시 반응**: 버튼·상태는 누른 순간 바뀌고, 소켓은 그 자리에서 닫힙니다.
+   안경 BLE 마이크 끄기(최대 4초)는 화면 뒤에서 마무리하고, 연타해도 늦게 끝난 이전 동작이
+   새 상태를 덮어쓰지 않습니다(세대 카운터로 오래된 콜백 무시).
+2. **폰으로 읽어주기가 실제로 소리 남**: Even 앱 안드로이드 WebView에는 `window.speechSynthesis`가
+   없습니다. 그래서 폰 내장 음성이 없는 화면에서는 **Soniox TTS**(`POST https://tts-rt.soniox.com/tts`,
+   `tts-rt-v2`, mp3)로 만들어 `<audio>`로 재생합니다. 내장 음성이 있는 기기에서는 무료 내장 음성을 먼저 쓰고,
+   내장 음성이 없거나 시작하지 못할 때만 Soniox로 넘어갑니다. 첫 터치에서 공용 `<audio>`를 미리 깨워
+   자동 읽어주기도 자동 재생 정책에 막히지 않게 했습니다. Soniox TTS는 **생성 음성 약 $0.70/시간**이
+   본인 Soniox 계정에 청구되며, 앱 화면에도 그렇게 표시합니다.
+3. **내 말(한국어)이 화면에서 빨리 사라지지 않음**: 렌즈에서 내 말은 `한국어 원문 → 외국어 번역 → ▶ 한글 발음`
+   세 부분이 한 블록으로 유지되고, 번역이 도착해도 한국어를 덮어쓰지 않습니다. 말하기가 자동으로
+   듣기로 돌아가도 블록은 그대로 남아 다음 말이 쌓여 위로 밀릴 때까지 사라지지 않습니다.
+   Soniox 응답에 원문 중간 토큰이 빠진 메시지가 와도 한국어 줄이 깜빡이지 않도록 했습니다.
+
 ```
 안경 마이크 (PCM 16 kHz) ─▶ Even 앱 WebView (이 앱) ─▶ Soniox WS (two_way, ko⇄X)
                                    ▲                              │ 토큰(원문+번역)
@@ -23,24 +39,26 @@ Soniox 실시간 WebSocket(`two_way`)으로 대화를 듣고, 내가 한국어�
 | 조작 | 동작 |
 | --- | --- |
 | 안경 한 번 탭 (또는 폰의 모드 버튼) | `듣는 중 · 탭: 말하기` → `● 말하세요 · 탭: 끝` 전환 (듣기 자동 감지가 켜져 있으면 세션 설정이 `one_way → ko` ⇄ `two_way ko ⇄ X`로 바뀌며, 그 사이 마이크 소리는 버퍼에 담았다가 새 세션이 열리면 바로 보내 말 첫머리가 잘리지 않음) |
-| 말하기 모드에서 한국어로 말함 | 외국어 번역문이 실시간으로 흐르고, 문장이 끝나면 아래 `▶ 한글 발음`이 붙음 |
+| 말하기 모드에서 한국어로 말함 | 내가 한 한국어가 위에 남고, 외국어 번역문이 실시간으로 흐르며, 문장이 끝나면 아래 `▶ 한글 발음`이 붙음 (세 줄이 한 블록으로 유지) |
 | 말을 멈춤 | 문장이 끝나고 번역·발음이 준비되면 약 2초 뒤 **자동으로 듣기 모드 복귀** (다시 탭하면 즉시 복귀) |
 | 안경 두 번 탭 | 앱 종료 (시스템 종료 확인 창, `shutDownPageContainer(1)`) |
 | 상대가 말함 | 렌즈에 한국어 번역 자막이 최근 9줄까지 쌓임 (말하기 모드 중 상대가 말을 시작해도 자동으로 듣기로 복귀) |
-| 폰 `🔊 읽어주기` | 내 마지막 외국어 번역을 휴대폰 TTS로 읽어줌 (상대 언어 음성 필요) |
+| 폰 `🔊 읽어주기` | 내 마지막 외국어 번역을 소리로 읽음. 폰 내장 음성이 있으면 무료로, 없으면(Even 앱 Android WebView) Soniox 음성으로 읽음 (약 $0.70/시간 과금) |
 | 폰 `크게 보기` | 외국어 문장 + 한글 발음을 화면 가득 크게 표시 (상대에게 보여주기) |
-| 폰 `일시정지` | 마이크·Soniox 스트림을 닫아 과금 중단, `다시 시작`으로 재연결 |
+| 폰 `일시정지` | 누른 즉시 버튼이 `다시 시작`으로 바뀌고 Soniox 스트림이 닫혀 과금 중단(마이크 끄기는 백그라운드). `다시 시작`/안경 탭으로 바로 재연결 |
 
 ### 안경 렌즈 화면
 
 - 상태줄(맨 윗줄): `듣는 중 · 탭: 말하기` / `● 말하세요 · 탭: 끝` / `일시정지 · 탭: 다시 시작` / `연결 중…` / `오류 · 휴대폰 화면 확인`
 - 본문(9줄):
-  - 듣기: 상대 말의 **한국어 번역**이 누적. 내 말 블록(외국어 + `▶ 한글 발음`)도 대화 순서대로 남음
-  - 말하기: **외국어 문장 → `▶ 한글 발음`** 두 줄 구조만 깔끔하게 표시
+  - 듣기: 상대 말의 **한국어 번역**이 누적. 내 말 블록(**한국어 원문 + 외국어 + `▶ 한글 발음`**)도 대화 순서대로 남음
+  - 말하기: 내 말 한 블록만 **한국어 원문 → 외국어 문장 → `▶ 한글 발음`** 순서로 표시. 문장이 끝나고 듣기로 돌아가도 블록은 지워지지 않음
+  - 줄이 모자라면 읽기에 필요한 외국어·발음 줄이 우선이고, 한국어는 남는 줄만큼만 위에 붙습니다(최대 3줄)
 
 예시 (한국어 "저는 한 시간 정도 걸을 거예요."):
 
 ```
+저는 한 시간 정도 걸을 거예요.
 I'll walk for about 1 hour.
 ▶ 아일 워크 포 어바웃 1 아워.
 ```
@@ -54,8 +72,9 @@ I'll walk for about 1 hour.
 | Soniox API 키 (필수) | — | `console.soniox.com`에서 발급. 이 기기의 Even 앱 저장소에만 저장. 코드·빌드물에 절대 포함하지 않음 |
 | Gemini API 키 (선택·무료) | — | `aistudio.google.com/apikey`에서 무료 발급. 내 말의 번역문마다 자연스러운 `▶ 한글 발음`을 생성. 번역문 텍스트만 Google로 보내며 **음성은 보내지 않음** |
 | 안경에 내 말 표시 | 켜짐 | 끄면 안경에는 상대 자막만, 내 말은 폰 화면에만 표시 |
-| 자동으로 읽어주기 | 꺼짐 | 내 문장이 끝나면 외국어 번역을 휴대폰 TTS로 자동 읽음 |
-| 읽기 속도 | 0.9 | 0.5 ~ 1.5 |
+| 자동으로 읽어주기 | 꺼짐 | 내 문장이 끝나면 외국어 번역을 자동으로 읽음 (내장 음성 → 없으면 Soniox) |
+| 읽기 속도 | 0.9 | 0.5 ~ 1.5 (Soniox 음성은 0.7 ~ 1.3으로 맞춰 전달) |
+| 고급: 읽어주기 목소리 | 비움(자동) | Soniox 음성 이름. 비우면 언어별 자동 — 영어 `Emma`, 베트남어 `Huong`, 일본어 `Aoi`. 다른 목소리는 Soniox 콘솔의 Voices 목록 참고 |
 | 마이크 | 안경 마이크 | 안경 마이크 / 휴대폰 마이크 |
 | 고급: Soniox 모델 | `stt-rt-v6` | 보통 변경 불필요 |
 | 고급: Gemini 모델 | `gemini-flash-lite-latest` | 보통 변경 불필요 |
@@ -91,7 +110,8 @@ g2-translator/
 ├── tsconfig.json
 ├── public/icon.png         24×24 그레이스케일 아이콘
 ├── scripts/
-│   └── soniox-smoke.mjs    실키 없이/실키로 Soniox 프로토콜만 확인하는 스크립트 (키는 환경변수로만)
+│   ├── soniox-smoke.mjs    실키로 Soniox 실시간 통역 프로토콜만 확인 (키는 환경변수로만)
+│   └── tts-smoke.mjs       실키로 Soniox TTS(tts-rt-v2, mp3) 음성 실제 생성·CORS 확인
 ├── src/
 │   ├── main.ts             진입점: 듣기⇄말하기 모드, 자동 종료, 스트림·마이크·발음 연결
 │   ├── glasses.ts          Even Hub SDK 브리지 래퍼(직렬 큐) + 브라우저 미리보기 대체 구현
@@ -104,7 +124,7 @@ g2-translator/
 │   │   ├── vi.ts           베트남어 → 한글
 │   │   └── en.ts           영어 → 한글
 │   ├── gemini.ts           Gemini generateContent 요청/파싱/오류 처리
-│   ├── speech.ts           휴대폰 TTS 읽어주기
+│   ├── speech.ts           읽어주기: 폰 내장 음성 → 없으면 Soniox TTS(REST→<audio>), 자동 재생 unlock
 │   ├── settings.ts         설정 모델·검증·기본값
 │   ├── languages.ts        지원 언어 정의(en/vi/ja)
 │   ├── hangul.ts           한글 음절 조합 유틸
@@ -117,6 +137,9 @@ g2-translator/
 │   ├── settings.test.ts    설정 검증
 │   ├── pronounce.test.ts   가나/베트남어/영어 변환 + Gemini 요청·캐시
 │   ├── app.flow.test.ts    happy-dom으로 듣기⇄말하기·자동 종료·일시정지 전체 흐름
+│   ├── app.pause.test.ts   일시정지/재개 즉시 반영·연타 레이스
+│   ├── app.tts.test.ts     speechSynthesis 없는 WebView에서 읽어주기(버튼·자동)
+│   ├── speech.test.ts      Soniox TTS 폴백·캐시·오류 문구·audio unlock
 │   ├── app.gemini.test.ts  Gemini 키가 있을 때 ▶ 줄 업그레이드
 │   └── live.soniox.test.ts (선택) 실제 Soniox 키로 두 방향 통역 end-to-end
 └── .github/workflows/deploy.yml   GitHub Pages 자동 배포 (main 푸시 시)
@@ -127,7 +150,7 @@ g2-translator/
 ```bash
 npm install
 npm run typecheck      # tsc --noEmit
-npm test               # vitest (42 테스트; live 테스트는 키 없으면 skip)
+npm test               # vitest (59 테스트 + 2 skip; live 테스트는 키 없으면 skip)
 npm run build          # tsc --noEmit && vite build → dist/
 npm run pack           # dist + app.json → g2-translator.ehpk (min_app_version 2.2.10 스탬프)
 ```
@@ -136,6 +159,7 @@ npm run pack           # dist + app.json → g2-translator.ehpk (min_app_version
 
 ```bash
 SONIOX_API_KEY="$SONIOX_API_KEY" node scripts/soniox-smoke.mjs
+SONIOX_API_KEY="$SONIOX_API_KEY" npm run smoke:tts   # TTS 4개 언어 200·mp3 바이트·CORS 확인
 # 16kHz s16le 모노 PCM 파일(en.pcm/ko.pcm/ja.pcm/vi.pcm)을 준비한 뒤 전체 파이프라인 확인:
 SONIOX_API_KEY="$SONIOX_API_KEY" SONIOX_SMOKE_DIR=/abs/dir npx vitest run tests/live.soniox.test.ts
 ```
@@ -154,7 +178,7 @@ SONIOX_API_KEY="$SONIOX_API_KEY" SONIOX_SMOKE_DIR=/abs/dir npx vitest run tests/
    - **Even Hub 탭 우측 상단**에 개발자 섹션(개발 허브)이 나타나고, 그 안에 **Scan(QR 스캔)** 버튼이 생김
 4. Even 앱에서 **Even Hub 탭 → 개발자 섹션 → Scan**으로 QR을 찍으면 WebView가 그 URL을 열고 SDK 브리지가 주입되어 안경에 바로 뜹니다.
 5. 앱이 열리면 폰 화면의 **설정**에 Soniox API 키(와 선택적으로 Gemini 키)를 넣고 **저장하고 다시 연결**.
-6. Android: 마이크 권한 요청을 허용. (휴대폰 설정에서 음성 읽기를 쓰려면 해당 언어 TTS 음성 데이터 설치)
+6. Android: 마이크 권한 요청을 허용. 읽어주기는 폰 내장 음성이 있으면 그 음성으로, 없으면 Soniox 음성으로 읽습니다(키 필요).
 
 > 공식 문서 기준으로 **QR 스캔(개발자 모드)에는 `evenhub pack`이나 개발자 포털 등록이 필요 없습니다.**
 > "PWA as an alternative" 문서에서도 호스팅된 URL을 그대로 쓰는 방식을 안내합니다.
@@ -198,18 +222,38 @@ npx evenhub create g2-translator.ehpk --name "G2 양방향 통역" --tagline "�
   일↔한(`駅はどこですか？`→`역은 어디인가요?`), 베↔한(`Xin chào, tôi muốn đi sân bay.`→`안녕하세요, 공항에 가고 싶습니다.`) 확인,
   잘못된 키는 `401 unauthenticated` 프레임으로 와서 "API 키가 올바르지 않습니다" 안내 후 재시도하지 않음
 
+### Soniox TTS (읽어주기 폴백, 2026-12-18 문서·실호출 확인)
+
+- 엔드포인트: `POST https://tts-rt.soniox.com/tts` (REST, 요청→응답 한 번에 오디오)
+- **인증**: 브라우저 fetch는 헤더를 쓸 수 있으므로 `Authorization: Bearer <SONIOX_API_KEY>`
+  (WebSocket TTS는 `wss://tts-rt.soniox.com/tts-websocket` + 서브프로토콜 인증이나, 이 앱은 문장 하나를 읽는 용도라 REST가 단순함)
+- 요청 본문: `{ model: 'tts-rt-v2', language: 'en|vi|ja|ko', voice, audio_format: 'mp3', sample_rate: 24000, speed, text }`
+  (`speed` 0.7~1.3, `voice`는 모든 언어에 공통으로 쓸 수 있는 내장 목소리 이름)
+- 응답: `audio/mpeg` MP3 24 kHz 모노. 헤더에 `access-control-allow-origin: *`,
+  `access-control-allow-headers: Content-Type, Authorization` → WebView fetch → `Blob` → `<audio>` 재생 가능
+- 실호출 검증(2026-12-18): en/ko/vi/ja 모두 **200 + audio/mpeg**, 영어 29,612 B 등 실제 오디오 바이트,
+  잘못된 키는 **401**. (`npm run smoke:tts`)
+- 과금: 토큰 기반, **생성 음성 약 $0.70/시간** (입력 $4.00/1M 토큰, 출력 오디오 $21.50/1M 토큰).
+  같은 문장은 앱이 캐시해 다시 만들지 않음. 내장 음성이 되는 기기에서는 무료 내장 음성만 사용
+
 ## 알려진 한계 · 주의
 
 - 기본 발음 규칙은 참고용입니다. 특히 **일본어는 한자가 섞이면 `?`**로 표시되고 조사 は/へ 읽기도 근사적입니다.
   자연스러운 발음은 무료 Gemini 키를 넣으면 해결됩니다.
 - Soniox `two_way`는 한국어와 선택한 언어 2개만 번역합니다. 제3의 언어는 원문만 인식됩니다(상대 말로 표시).
-- 휴대폰 TTS 음성은 기기에 설치된 음성에 따라 달라집니다.
+- 휴대폰 내장 TTS 음성은 기기에 설치된 음성에 따라 달라집니다. Even 앱의 Android WebView에는
+  `speechSynthesis`가 없어서, 그 화면에서는 Soniox TTS(유료, 약 $0.70/시간)가 읽어줍니다.
 - Even 앱이 백그라운드로 가면 WebView가 중단될 수 있습니다. 앱으로 돌아오면 `FOREGROUND_ENTER`에서 마이크를 다시 요청하고,
   스트림은 ping 타임아웃·재연결로 복구합니다.
-- `app.json`의 `network` 화이트리스트는 `wss://stt-rt.soniox.com`, `https://generativelanguage.googleapis.com` 두 곳만 허용합니다.
+- `app.json`의 `network` 화이트리스트는 `wss://stt-rt.soniox.com`, `https://generativelanguage.googleapis.com`,
+  `https://tts-rt.soniox.com` 세 곳만 허용합니다.
+- 안드로이드 WebView의 자동 재생 정책 때문에, 앱을 연 뒤 버튼(또는 화면)을 한 번 누르면 공용 `<audio>`를
+  미리 깨워 둡니다. 그 전에는 자동 읽어주기가 첫 문장에서 막힐 수 있고, 그때는 폰에 안내가 뜨고
+  `🔊 읽어주기`를 누르면 바로 읽습니다.
 
 ## 개인정보
 
 - Soniox API 키·Gemini API 키는 **기기의 Even 앱 저장소에만** 저장되며 소스·`dist/`·`.ehpk`에 포함되지 않습니다.
 - 마이크 음성은 앱이 열려 있고 마이크가 켜진 동안에만 Soniox로 전송됩니다.
 - Gemini 키를 넣은 경우에도 **번역된 텍스트만** Google로 보내며 음성은 보내지 않습니다.
+- 읽어주기에 Soniox 음성을 쓰는 경우에도 **번역문 텍스트만** Soniox TTS로 보내며, 마이크 음성은 보내지 않습니다.

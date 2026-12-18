@@ -80,6 +80,42 @@ describe('Transcript', () => {
     expect(t.view().utterances).toHaveLength(0)
   })
 
+  it('keeps the Korean interim line when a response carries only the translation', () => {
+    const t = new Transcript('en')
+    t.apply([orig('저는', 'ko', false)])
+    expect(t.view().interim).toEqual({ speaker: 'me', original: '저는', translation: '' })
+
+    // Translation-only response: my Korean line must not vanish and come back.
+    t.apply([tr('I am', 'ko', false)])
+    expect(t.view().interim).toEqual({ speaker: 'me', original: '저는', translation: 'I am' })
+
+    // Original-only response keeps the translation interim.
+    t.apply([orig('저는 한 시간', 'ko', false)])
+    expect(t.view().interim).toEqual({ speaker: 'me', original: '저는 한 시간', translation: 'I am' })
+  })
+
+  it('clears only the part that was finalized, and both at <end>', () => {
+    const t = new Transcript('en')
+    t.apply([orig('저는 한 시간', 'ko', false), tr('I walk', 'ko', false)])
+    t.apply([orig('저는 한 시간 걸을 거예요.', 'ko', true)])
+    expect(t.view().interim).toEqual({ speaker: 'me', original: '', translation: 'I walk' })
+
+    t.apply([tr('I will walk for an hour.', 'ko', true), end()])
+    expect(t.view().interim).toEqual({ speaker: null, original: '', translation: '' })
+    expect(t.view().utterances[0]).toMatchObject({
+      original: '저는 한 시간 걸을 거예요.',
+      translation: 'I will walk for an hour.',
+      ended: true,
+    })
+  })
+
+  it('drops my Korean interim when the partner starts talking', () => {
+    const t = new Transcript('en')
+    t.apply([orig('저는', 'ko', false)])
+    t.apply([orig('Where', 'en', false)])
+    expect(t.view().interim).toEqual({ speaker: 'other', original: 'Where', translation: '' })
+  })
+
   it('advances ids so a speaking session can be delimited', () => {
     const t = new Transcript('en')
     const before = t.peekNextId()

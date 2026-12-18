@@ -104,7 +104,7 @@ describe('Gemini pronunciation upgrade', () => {
 
     await expect
       .poll(() => text('#lens-preview .lens-body'), { timeout: 5000 })
-      .toBe("I'll walk for about an hour.\n▶ 아일 워크 페러바웃 언 아워.")
+      .toBe("저는 한 시간 정도 걸을 거예요.\nI'll walk for about an hour.\n▶ 아일 워크 페러바웃 언 아워.")
     expect(text('#show-pron')).toBe('▶ 아일 워크 페러바웃 언 아워.')
     expect(text('#pron-source')).toBe('한글 발음: Gemini')
 

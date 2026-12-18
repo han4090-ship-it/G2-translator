@@ -27,6 +27,8 @@ export interface LensRenderOptions {
   maxWidth: number
   maxLines: number
   showMine: boolean
+  /** Keep my Korean original on the lens above the foreign line (default on). */
+  showKorean?: boolean
   partnerLang: PartnerLang
   mode: LensMode
   /** In speak mode, "me" blocks from before this id are ignored. */
@@ -39,6 +41,9 @@ export interface LensRenderOptions {
 }
 
 export const PRON_PREFIX = '▶ '
+
+/** Lines reserved at most for my Korean original above the foreign sentence. */
+export const KOREAN_MAX_LINES = 3
 
 export function buildBlocks(view: TranscriptView): LensBlock[] {
   const out: LensBlock[] = []
@@ -120,6 +125,20 @@ function wrapParagraphs(text: string, maxWidth: number, measure: (t: string) => 
   return out
 }
 
+/** My block split into its three parts, so the speak view can budget lines. */
+function meParts(
+  block: LensBlock,
+  opts: LensRenderOptions,
+): { korean: string[]; foreign: string[]; pron: string[] } {
+  const { maxWidth, measure } = opts
+  const korean = opts.showKorean === false ? [] : wrapParagraphs(block.original.trim(), maxWidth, measure)
+  const foreign = wrapParagraphs(block.translation.trim(), maxWidth, measure)
+  const pron = foreign.length
+    ? wrapParagraphs(PRON_PREFIX + ((opts.pronunciationOf?.(block) ?? '').trim() || '…'), maxWidth, measure)
+    : []
+  return { korean, foreign, pron }
+}
+
 /** Lines for one block. Returns [] when the block has nothing to show. */
 export function blockLines(block: LensBlock, opts: LensRenderOptions): string[] {
   const { maxWidth, measure } = opts
@@ -128,18 +147,12 @@ export function blockLines(block: LensBlock, opts: LensRenderOptions): string[] 
     if (!text) return []
     return wrapParagraphs(text, maxWidth, measure)
   }
-  // My speech: foreign sentence on top, ▶ 한글 발음 right below it.
+  // My speech: what I said (Korean), then the foreign sentence, then ▶ 한글 발음.
+  // The Korean stays with the block instead of being replaced by the translation.
   if (!opts.showMine) return []
-  const lines: string[] = []
-  const foreign = block.translation.trim()
-  if (foreign) {
-    lines.push(...wrapParagraphs(foreign, maxWidth, measure))
-    const pron = (opts.pronunciationOf?.(block) ?? '').trim()
-    lines.push(...wrapParagraphs(PRON_PREFIX + (pron || '…'), maxWidth, measure))
-    return lines
-  }
-  const spoken = block.original.trim()
-  if (spoken) return wrapParagraphs(spoken, maxWidth, measure)
+  const { korean, foreign, pron } = meParts(block, opts)
+  if (foreign.length) return [...korean.slice(0, KOREAN_MAX_LINES), ...foreign, ...pron]
+  if (korean.length) return korean
   return block.pending ? ['…'] : []
 }
 
@@ -153,7 +166,15 @@ export function renderLens(view: TranscriptView, opts: LensRenderOptions): strin
       (b) => b.speaker === 'me' && (b.id === -1 || opts.meMinId === undefined || b.id >= opts.meMinId),
     )
     const current = mine[mine.length - 1]
-    if (current) lines.push(...blockLines(current, opts))
+    if (current && opts.showMine) {
+      // Keep my Korean original and the reading together; when the sentence is
+      // long the reading (foreign + ▶ 발음) wins the last lines.
+      const { korean, foreign, pron } = meParts(current, opts)
+      const koreanBudget = Math.max(0, opts.maxLines - foreign.length - pron.length)
+      lines.push(...korean.slice(0, Math.min(KOREAN_MAX_LINES, koreanBudget)), ...foreign, ...pron)
+    } else if (current) {
+      lines.push(...blockLines(current, opts))
+    }
     if (!lines.length) {
       const hint = !opts.showMine ? '안경 표시가 꺼져 있습니다 · 휴대폰 화면을 보세요' : (opts.placeholder ?? '한국어로 말하세요…')
       return hint
