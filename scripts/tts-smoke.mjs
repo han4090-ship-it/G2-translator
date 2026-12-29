@@ -7,18 +7,20 @@
 //   Authorization: Bearer <key>, Content-Type: application/json
 //   { model: tts-rt-v2, language, voice, audio_format: 'mp3', sample_rate,
 //     speed, text }
-// and checks that real mp3 bytes come back for every partner language, for both
-// the male and the female voice (MALE_TTS_VOICE / FEMALE_TTS_VOICE are read
-// from src/speech.ts so this script always tests the app's real mapping). It
-// also checks that a wrong key is refused with 401 and that the response
-// carries the CORS header a WebView needs. The key is read from the environment
-// and never printed.
+// and checks that real mp3 bytes come back for every partner language across
+// all v0.1.5 voice profiles (4 male profiles + female; the maps are read from
+// src/speech.ts so this script always tests the app's real mapping). It also
+// confirms every mapped voice ID exists in the tts-rt-v2 shared-voices
+// catalogue with the right gender, that a wrong key is refused with 401, and
+// that the response carries the CORS header a WebView needs. The key is read
+// from the environment and never printed.
 
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 
 const TTS_URL = 'https://tts-rt.soniox.com/tts'
+const VOICES_URL = 'https://api.soniox.com/v1/shared-voices?model=tts-rt-v2&limit=200'
 const MODEL = 'tts-rt-v2'
 const ORIGIN = 'https://han4090-ship-it.github.io'
 const key = process.env.SONIOX_API_KEY
@@ -45,8 +47,14 @@ function readVoiceMap(source, name) {
 
 const here = dirname(fileURLToPath(import.meta.url))
 const speechSource = readFileSync(resolve(here, '../src/speech.ts'), 'utf8')
-const MALE = readVoiceMap(speechSource, 'MALE_TTS_VOICE')
-const FEMALE = readVoiceMap(speechSource, 'FEMALE_TTS_VOICE')
+
+const PROFILES = [
+  ['male-bright', 'male', readVoiceMap(speechSource, 'MALE_BRIGHT_TTS_VOICE')],
+  ['male-calm', 'male', readVoiceMap(speechSource, 'MALE_CALM_TTS_VOICE')],
+  ['male-energetic', 'male', readVoiceMap(speechSource, 'MALE_ENERGETIC_TTS_VOICE')],
+  ['male-deep', 'male', readVoiceMap(speechSource, 'MALE_DEEP_TTS_VOICE')],
+  ['female', 'female', readVoiceMap(speechSource, 'FEMALE_TTS_VOICE')],
+]
 
 const CASES = [
   ['en', "I'll walk for about an hour."],
@@ -69,6 +77,37 @@ const CASES = [
   ['tr', 'Yaklaşık bir saat yürüyeceğim.'],
 ]
 
+let ok = true
+
+// 1) Every mapped voice ID must exist in the live tts-rt-v2 catalogue, with
+//    the profile's gender (age/style metadata is the source of the labels).
+const catalogue = new Map()
+try {
+  const res = await fetch(VOICES_URL, { headers: { Authorization: `Bearer ${key}` } })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  const data = await res.json()
+  for (const v of data.voices ?? []) catalogue.set(v.id, v)
+  console.log(JSON.stringify({ catalogue: { count: catalogue.size, ok: res.ok } }))
+} catch (err) {
+  ok = false
+  console.log(JSON.stringify({ catalogue: { ok: false, error: String(err) } }))
+}
+let missing = 0
+for (const [profile, gender, map] of PROFILES) {
+  for (const [lang] of CASES) {
+    const voice = map[lang]
+    const meta = voice ? catalogue.get(voice) : undefined
+    const good = !!meta && meta.gender === gender
+    if (!good) {
+      missing++
+      ok = false
+      console.log(JSON.stringify({ voiceCheck: { profile, lang, voice, ok: false, found: !!meta, gender: meta?.gender } }))
+    }
+  }
+}
+console.log(JSON.stringify({ voicesInCatalogue: { profiles: PROFILES.length, checked: PROFILES.length * CASES.length, missing, ok: missing === 0 } }))
+
+// 2) Live TTS call for every partner language × every profile.
 async function speak(lang, voice, text, apiKey, speed = 0.9) {
   const out = { lang, voice, status: 0, type: null, bytes: 0, cors: null, error: null }
   try {
@@ -99,28 +138,28 @@ async function speak(lang, voice, text, apiKey, speed = 0.9) {
   }
 }
 
-let ok = true
 let checked = 0
 for (const [lang, text] of CASES) {
-  for (const [gender, map] of [['male', MALE], ['female', FEMALE]]) {
+  for (const [profile, , map] of PROFILES) {
     const voice = map[lang]
     if (!voice) {
       ok = false
-      console.log(JSON.stringify({ lang, gender, ok: false, error: 'no voice mapped' }))
+      console.log(JSON.stringify({ lang, profile, ok: false, error: 'no voice mapped' }))
       continue
     }
     const r = await speak(lang, voice, text, key)
     const good = r.status === 200 && r.type?.startsWith('audio/') && r.bytes > 1000 && r.mp3 === true && r.cors === '*'
     if (!good) ok = false
     checked++
-    console.log(JSON.stringify({ ...r, gender, ok: good }))
+    console.log(JSON.stringify({ ...r, profile, ok: good }))
   }
 }
 
-const bad = await speak('en', MALE.en, 'Hello.', 'sk-invalid-smoke-test-key')
+const firstProfile = PROFILES[0][2]
+const bad = await speak('en', firstProfile.en, 'Hello.', 'sk-invalid-smoke-test-key')
 const badOk = bad.status === 401
 if (!badOk) ok = false
 console.log(JSON.stringify({ badKeyCheck: { status: bad.status, ok: badOk } }))
-console.log(JSON.stringify({ summary: { checked, ok } }))
+console.log(JSON.stringify({ summary: { profiles: PROFILES.length, checked, ok } }))
 
 process.exit(ok ? 0 : 1)

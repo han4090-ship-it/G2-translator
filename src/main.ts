@@ -10,9 +10,17 @@ import { renderLens, type LensBlock, type LensMode } from './lens'
 import { Pronouncer, type PronResult } from './pronounce'
 import { SETTINGS_KEY, parseSettings, type Settings } from './settings'
 import { startTranslationStream, type StreamStatus, type TranslationStream } from './soniox'
-import { installSpeechUnlock, primeSpeech, speakForeign, stopSpeaking } from './speech'
+import {
+  VOICE_PREVIEW_TEXT,
+  installSpeechUnlock,
+  primeSpeech,
+  speakForeign,
+  stopSpeaking,
+  type VoiceProfileId,
+} from './speech'
 import { Transcript, type TranscriptView, type Utterance } from './transcript'
 import { mountUi, renderConversation, setMode, setPaused, setStatus as setPhoneStatus, showPronNote } from './ui'
+import { SilenceGate } from './vad'
 
 const RENDER_INTERVAL_MS = 150
 const PRON_SETTLE_MS = 700
@@ -26,6 +34,10 @@ const AUTO_LISTEN_HINT = '상대 말을 언어 구분 없이 한국어로 번역
 
 const glasses = await connectGlasses()
 let settings: Settings = parseSettings(await glasses.getItem(SETTINGS_KEY))
+
+/** 무음 자동 차단 (v0.1.5): silence stays out of the Soniox stream. */
+const vad = new SilenceGate({ enabled: settings.silenceGate })
+let vadMuted = false
 
 const transcript = new Transcript(settings.partnerLang)
 const geo = bodyGeometry()
@@ -133,7 +145,21 @@ function readAloud(text: string): void {
   void speakForeign(text, settings.partnerLang, settings.speechRate, {
     apiKey: settings.apiKey.trim(),
     voice: settings.ttsVoice,
-    voiceGender: settings.voiceGender,
+    voiceProfile: settings.voiceProfile,
+  }).then((result) => {
+    if (!result.ok && result.message) showPronNote(result.message)
+  })
+}
+
+/** 목소리 미리 듣기: 고른 Soniox 목소리로 짧은 예문을 읽어 줍니다 (캐시). */
+function previewVoice(profile: VoiceProfileId, manualVoice: string): void {
+  const lang = settings.partnerLang
+  primeSpeech()
+  void speakForeign(VOICE_PREVIEW_TEXT[lang], lang, settings.speechRate, {
+    apiKey: settings.apiKey.trim(),
+    voice: manualVoice,
+    voiceProfile: profile,
+    forceSoniox: true,
   }).then((result) => {
     if (!result.ok && result.message) showPronNote(result.message)
   })
@@ -208,16 +234,32 @@ function lastMeInSession(view: TranscriptView): Utterance | undefined {
 function refreshLiveUi(): void {
   if (paused) return
   const info = languageInfo(settings.partnerLang)
+  // 무음 차단이 동작 중일 때는 휴대폰 상태에만 조용히 표시합니다 (안경은 그대로).
+  const quiet = settings.silenceGate && vad.muted
   if (mode === 'speak') {
-    setPhoneStatus('live', '말하세요 · 탭: 끝')
+    setPhoneStatus('live', quiet ? '대기 중(무음 차단) · 말하세요 · 탭: 끝' : '말하세요 · 탭: 끝')
     void showLensStatus(LENS_SPEAK)
   } else {
     const listenLabel = settings.autoDetectListen
       ? `듣는 중 · 모든 언어 → 한국어 (말할 땐 ${info.koreanName})`
       : `듣는 중 · ${info.koreanName} ⇄ 한국어`
-    setPhoneStatus('live', listenLabel)
+    setPhoneStatus('live', quiet ? listenLabel.replace(/^듣는 중/, '대기 중(무음 차단)') : listenLabel)
     void showLensStatus(LENS_HEARING)
   }
+}
+
+/** Keeps the phone status in sync when the silence gate opens/closes. */
+function syncVadMuted(): void {
+  const muted = vad.muted
+  if (muted === vadMuted) return
+  vadMuted = muted
+  if (!paused && liveState === 'live') refreshLiveUi()
+}
+
+/** Resets the VAD state on pause/resume, mode switches and settings saves. */
+function resetVad(): void {
+  vad.reset()
+  vadMuted = false
 }
 
 /** 듣기(auto: 모든 언어 → 한국어) ⇄ 말하기(내 말 → 선택한 상대 언어) 전환. */
@@ -230,6 +272,7 @@ function enterSpeak(): void {
   mode = 'speak'
   speakSessionStartId = transcript.peekNextId()
   clearSpeakTimer()
+  resetVad()
   setMode('speak')
   refreshLiveUi()
   switchPhase('speak')
@@ -239,6 +282,7 @@ function enterSpeak(): void {
 function exitSpeak(): void {
   mode = 'listen'
   clearSpeakTimer()
+  resetVad()
   setMode('listen')
   refreshLiveUi()
   switchPhase('listen')
@@ -382,6 +426,7 @@ async function start(): Promise<void> {
   stopStream()
   clearSpeakTimer()
   stopSpeaking()
+  resetVad()
   paused = false
   setPaused(false)
   mode = 'listen'
@@ -450,6 +495,7 @@ function pause(): void {
   paused = true
   clearSpeakTimer()
   stopSpeaking()
+  resetVad()
   stopStream()
   liveState = 'paused'
   setPaused(true)
@@ -474,6 +520,7 @@ async function shutdown(): Promise<void> {
   shuttingDown = true
   clearSpeakTimer()
   stopSpeaking()
+  resetVad()
   stopStream()
   await stopMic()
   await glasses.exit()
@@ -483,6 +530,7 @@ function cleanup(): void {
   shuttingDown = true
   clearSpeakTimer()
   stopSpeaking()
+  resetVad()
   stopStream()
   void stopMic()
 }
@@ -501,7 +549,13 @@ async function handleForegroundEnter(): Promise<void> {
 
 // ── Wiring ──────────────────────────────────────────────────────────────────
 
-glasses.onAudio((pcm) => stream?.sendPcm(pcm))
+glasses.onAudio((pcm) => {
+  // The gate returns [] for held silence, the pre-roll + onset when speech
+  // starts, or the chunk itself while speaking / in the hangover tail.
+  const outgoing = vad.process(pcm)
+  for (const chunk of outgoing) stream?.sendPcm(chunk)
+  syncVadMuted()
+})
 glasses.onInput((input) => {
   if (input === 'tap') toggleMode()
   else if (input === 'doubleTap') void shutdown()
@@ -528,6 +582,8 @@ mountUi(settings, glasses.isReal, {
       transcript.clear()
     }
     if (`${next.geminiKey}\u0000${next.geminiModel}` !== prevGemini) meSettle.clear()
+    vad.setEnabled(next.silenceGate)
+    resetVad()
     lensBody = ''
     lensStatus = ''
     void stopMic()
@@ -542,9 +598,10 @@ mountUi(settings, glasses.isReal, {
     scheduleRender()
   },
   onSpeak: (text) => readAloud(text),
-  onVoiceChange: (gender) => {
+  onPreviewVoice: (profile, manualVoice) => previewVoice(profile, manualVoice),
+  onVoiceChange: (profile) => {
     // 목소리 선택은 스트림을 건드리지 않고 바로 저장·반영합니다.
-    settings = { ...settings, voiceGender: gender }
+    settings = { ...settings, voiceProfile: profile }
     void glasses.setItem(SETTINGS_KEY, JSON.stringify(settings)).catch((err) => console.warn('[settings] save failed', err))
     scheduleRender()
   },

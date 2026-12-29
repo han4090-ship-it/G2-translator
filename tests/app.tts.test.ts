@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { FEMALE_TTS_VOICE, MALE_TTS_VOICE } from '../src/speech'
+import { FEMALE_TTS_VOICE, MALE_TTS_VOICE, VOICE_PREVIEW_TEXT } from '../src/speech'
 import { FakeWebSocket } from './helpers/fake-socket'
 
 const text = (sel: string) => document.querySelector(sel)?.textContent ?? ''
@@ -50,13 +50,25 @@ describe('읽어주기 in the Even-app-like WebView', () => {
     expect(speakBtn.hidden).toBe(false)
     expect(text('#tts-note')).toContain('Soniox')
     expect(text('#tts-note')).toContain('$0.70')
-    expect(text('#tts-note')).toContain('남자 목소리')
+    expect(text('#tts-note')).toContain('남자 1')
 
-    // 목소리 선택: 남자 목소리 (default) / 여자 목소리, right below 읽기 속도.
-    const gender = document.querySelector('#set-gender') as HTMLSelectElement
-    expect(gender).not.toBeNull()
-    expect([...gender.options].map((o) => o.textContent)).toEqual(['남자 목소리', '여자 목소리'])
-    expect(gender.value).toBe('male')
+    // v0.1.5 목소리: 4 male profiles + female, right below 읽기 속도. Default = 남자 1.
+    const profile = document.querySelector('#set-profile') as HTMLSelectElement
+    expect(profile).not.toBeNull()
+    expect([...profile.options].map((o) => o.value)).toEqual([
+      'male-bright',
+      'male-calm',
+      'male-energetic',
+      'male-deep',
+      'female',
+    ])
+    expect(profile.value).toBe('male-bright')
+    expect(text('#voice-hint')).toContain('Bryce')
+
+    // 무음 자동 차단 (VAD) is ON by default and toggleable.
+    const vad = document.querySelector('#set-vad') as HTMLInputElement
+    expect(vad).not.toBeNull()
+    expect(vad.checked).toBe(true)
 
     sock.message({
       tokens: [
@@ -79,14 +91,26 @@ describe('읽어주기 in the Even-app-like WebView', () => {
 
     // Switching to 여자 목소리 applies immediately (no 저장 button needed) and
     // the next read uses the female voice for the same sentence.
-    gender.value = 'female'
-    gender.dispatchEvent(new Event('change', { bubbles: true }))
+    profile.value = 'female'
+    profile.dispatchEvent(new Event('change', { bubbles: true }))
     expect(text('#tts-note')).toContain('여자 목소리')
     expect(text('#tts-note')).toContain(FEMALE_TTS_VOICE.en)
     click('#speak-btn')
     await expect.poll(() => fetchMock.mock.calls.length, { timeout: 3000 }).toBeGreaterThan(1)
     const [, init2] = fetchMock.mock.calls[fetchMock.mock.calls.length - 1] as unknown as [string, RequestInit]
     expect(JSON.parse(String(init2.body))).toMatchObject({ voice: FEMALE_TTS_VOICE.en })
+
+    // Another male profile (남자 3) applies at once, and 미리 듣기 sends a short
+    // sample in the partner language through the same Soniox TTS path.
+    profile.value = 'male-energetic'
+    profile.dispatchEvent(new Event('change', { bubbles: true }))
+    expect(text('#voice-hint')).toContain('Rohan')
+    const beforePreview = fetchMock.mock.calls.length
+    click('#preview-voice-btn')
+    await expect.poll(() => fetchMock.mock.calls.length, { timeout: 3000 }).toBeGreaterThan(beforePreview)
+    const [, init3] = fetchMock.mock.calls[fetchMock.mock.calls.length - 1] as unknown as [string, RequestInit]
+    const previewBody = JSON.parse(String(init3.body))
+    expect(previewBody).toMatchObject({ language: 'en', voice: 'Rohan', text: VOICE_PREVIEW_TEXT.en })
   })
 
   it('reads automatically after my sentence when 자동 읽어주기 is on', async () => {

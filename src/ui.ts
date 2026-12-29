@@ -6,7 +6,13 @@ import { languageInfo, type PartnerLang } from './languages'
 import { buildBlocks, type LensBlock, type LensMode } from './lens'
 import type { PronResult } from './pronounce'
 import type { MicSource, Settings } from './settings'
-import { hasVoiceFor, speechAvailable, ttsVoiceFor, type VoiceGender } from './speech'
+import {
+  hasVoiceFor,
+  speechAvailable,
+  ttsVoiceFor,
+  voiceProfileInfo,
+  type VoiceProfileId,
+} from './speech'
 import type { TranscriptView } from './transcript'
 
 export type StatusKind = 'idle' | 'connecting' | 'live' | 'paused' | 'error'
@@ -18,7 +24,9 @@ export interface UiHandlers {
   onClear: () => void
   onSpeak: (text: string) => void
   /** 목소리 선택을 바꿨을 때 즉시 반영(설정 저장). 스트림은 다시 연결하지 않음. */
-  onVoiceChange?: (gender: VoiceGender) => void
+  onVoiceChange?: (profile: VoiceProfileId) => void
+  /** 목소리 미리 듣기: 고른 목소리로 짧은 문장을 읽어 줌 (Soniox 캐시). */
+  onPreviewVoice?: (profile: VoiceProfileId, manualVoice: string) => void
 }
 
 export interface UiContext {
@@ -71,26 +79,36 @@ export function mountUi(settings: Settings, isReal: boolean, h: UiHandlers): voi
       autoDetectListen: $<HTMLInputElement>('#set-auto').checked,
       autoSpeak: $<HTMLInputElement>('#set-speak').checked,
       speechRate: Number($<HTMLInputElement>('#set-rate').value) || current.speechRate,
-      voiceGender: $<HTMLSelectElement>('#set-gender').value as VoiceGender,
+      voiceProfile: $<HTMLSelectElement>('#set-profile').value as VoiceProfileId,
       ttsVoice: $<HTMLInputElement>('#set-voice').value.trim(),
+      silenceGate: $<HTMLInputElement>('#set-vad').checked,
       micSource: micSel.value as MicSource,
       model: $<HTMLInputElement>('#set-model').value.trim() || current.model,
     }
     current = next
     updateTtsNote(next)
+    updateVoiceHint(next)
     handlers.onSave(next)
     flash('#save-note', '저장했습니다. 다시 연결합니다.')
   })
   $<HTMLSelectElement>('#set-lang').addEventListener('change', () => {
     const lang = $<HTMLSelectElement>('#set-lang').value as PartnerLang
     updateTtsNote({ ...current, partnerLang: lang })
+    updateVoiceHint({ ...current, partnerLang: lang })
   })
-  $<HTMLSelectElement>('#set-gender').addEventListener('change', () => {
-    const gender = $<HTMLSelectElement>('#set-gender').value as VoiceGender
-    const next: Settings = { ...current, voiceGender: gender }
+  $<HTMLSelectElement>('#set-profile').addEventListener('change', () => {
+    const profile = $<HTMLSelectElement>('#set-profile').value as VoiceProfileId
+    const next: Settings = { ...current, voiceProfile: profile }
     current = next
     updateTtsNote(next)
-    handlers.onVoiceChange?.(gender)
+    updateVoiceHint(next)
+    handlers.onVoiceChange?.(profile)
+  })
+  $('#preview-voice-btn').addEventListener('click', () => {
+    handlers.onPreviewVoice?.($<HTMLSelectElement>('#set-profile').value as VoiceProfileId, $<HTMLInputElement>('#set-voice').value.trim())
+  })
+  $<HTMLInputElement>('#set-voice').addEventListener('input', () => {
+    updateVoiceHint({ ...current, ttsVoice: $<HTMLInputElement>('#set-voice').value.trim() })
   })
   if (speechAvailable()) {
     window.speechSynthesis.addEventListener?.('voiceschanged', () => {
@@ -98,13 +116,26 @@ export function mountUi(settings: Settings, isReal: boolean, h: UiHandlers): voi
     })
   }
   updateTtsNote(settings)
+  updateVoiceHint(settings)
   if (!settings.apiKey) $<HTMLDetailsElement>('#settings-box').open = true
 }
 
 function voiceLabel(s: Settings): string {
-  const name = ttsVoiceFor(s.partnerLang, s.ttsVoice, s.voiceGender)
+  const name = ttsVoiceFor(s.partnerLang, s.ttsVoice, s.voiceProfile)
   if (s.ttsVoice.trim()) return `직접 지정 ${name}`
-  return `${s.voiceGender === 'female' ? '여자' : '남자'} 목소리 · ${name}`
+  return `${voiceProfileInfo(s.voiceProfile).label} · ${name}`
+}
+
+/** Shows which Soniox voice the chosen profile/language actually uses. */
+function updateVoiceHint(s: Settings): void {
+  const el = $('#voice-hint')
+  if (!el) return
+  const info = voiceProfileInfo(s.voiceProfile)
+  const voice = ttsVoiceFor(s.partnerLang, s.ttsVoice, s.voiceProfile)
+  const lang = languageInfo(s.partnerLang).koreanName
+  el.textContent = s.ttsVoice.trim()
+    ? `고급 설정에서 직접 지정한 Soniox 음성: ${voice} (${lang})`
+    : `${lang} → Soniox 음성 ${voice} · ${info.summary}`
 }
 
 /**
@@ -140,8 +171,9 @@ export function fillSettings(s: Settings, isReal: boolean): void {
   $<HTMLInputElement>('#set-auto').checked = s.autoDetectListen
   $<HTMLInputElement>('#set-speak').checked = s.autoSpeak
   $<HTMLInputElement>('#set-rate').value = String(s.speechRate)
-  $<HTMLSelectElement>('#set-gender').value = s.voiceGender
+  $<HTMLSelectElement>('#set-profile').value = s.voiceProfile
   $<HTMLInputElement>('#set-voice').value = s.ttsVoice
+  $<HTMLInputElement>('#set-vad').checked = s.silenceGate
   $<HTMLSelectElement>('#set-mic').value = isReal ? (s.micSource === 'phone' ? 'phone' : 'glasses') : 'browser'
 }
 

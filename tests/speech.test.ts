@@ -5,15 +5,23 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { PARTNER_LANGUAGES } from '../src/languages'
 import {
+  DEFAULT_VOICE_PROFILE,
   FEMALE_TTS_VOICE,
+  MALE_CALM_TTS_VOICE,
+  MALE_DEEP_TTS_VOICE,
+  MALE_ENERGETIC_TTS_VOICE,
   MALE_TTS_VOICE,
   SONIOX_TTS_MODEL,
   SONIOX_TTS_URL,
+  VOICE_PREVIEW_TEXT,
+  VOICE_PROFILES,
   installSpeechUnlock,
   primeSpeech,
   speakForeign,
   stopSpeaking,
   ttsVoiceFor,
+  voiceProfileFor,
+  type VoiceProfileId,
 } from '../src/speech'
 
 interface FakeAudio {
@@ -124,6 +132,85 @@ describe('읽어주기 (TTS)', () => {
       expect(FEMALE_TTS_VOICE[code], `female voice for ${code}`).toBeTruthy()
       expect(MALE_TTS_VOICE[code]).not.toBe(FEMALE_TTS_VOICE[code])
     }
+  })
+
+  it('offers four male voice profiles + female, with a young/bright default male voice', () => {
+    expect(VOICE_PROFILES.map((p) => p.id)).toEqual<VoiceProfileId[]>([
+      'male-bright',
+      'male-calm',
+      'male-energetic',
+      'male-deep',
+      'female',
+    ])
+    expect(DEFAULT_VOICE_PROFILE).toBe('male-bright')
+    // v0.1.5: the old middle-aged English narrator (Daniel) is no longer the default.
+    expect(MALE_TTS_VOICE.en).toBe('Bryce')
+    expect(MALE_TTS_VOICE.en).not.toBe('Daniel')
+
+    // Every profile maps all 18 partner languages to distinct-enough male voices
+    // and the female profile stays female.
+    const maleProfiles: VoiceProfileId[] = ['male-bright', 'male-calm', 'male-energetic', 'male-deep']
+    for (const { code } of PARTNER_LANGUAGES) {
+      const voices = maleProfiles.map((p) => voiceProfileFor(code, p))
+      for (const v of voices) expect(v, `${code} male voice`).toBeTruthy()
+      // The three biggest travel languages give a different voice in every profile.
+      if (code === 'en' || code === 'vi' || code === 'ja') {
+        expect(new Set(voices).size, `${code} profile voices should differ`).toBe(4)
+      }
+      expect(voiceProfileFor(code, 'female')).toBe(FEMALE_TTS_VOICE[code])
+    }
+
+    expect(voiceProfileFor('en', 'male-bright')).toBe('Bryce')
+    expect(voiceProfileFor('en', 'male-calm')).toBe('Shane')
+    expect(voiceProfileFor('en', 'male-energetic')).toBe('Rohan')
+    expect(voiceProfileFor('en', 'male-deep')).toBe('Freddie')
+    expect(MALE_CALM_TTS_VOICE.en).toBe('Shane')
+    expect(MALE_ENERGETIC_TTS_VOICE.en).toBe('Rohan')
+    expect(MALE_DEEP_TTS_VOICE.en).toBe('Freddie')
+  })
+
+  it('selects the voice by profile, keeps manual ttsVoice override and legacy gender values', () => {
+    expect(ttsVoiceFor('en', '')).toBe('Bryce')
+    expect(ttsVoiceFor('en', '', 'male-bright')).toBe('Bryce')
+    expect(ttsVoiceFor('en', '', 'male-calm')).toBe('Shane')
+    expect(ttsVoiceFor('en', '', 'male-energetic')).toBe('Rohan')
+    expect(ttsVoiceFor('en', '', 'male-deep')).toBe('Freddie')
+    expect(ttsVoiceFor('en', '', 'female')).toBe('Emma')
+    // v0.1.4 callers/tests passing VoiceGender still resolve.
+    expect(ttsVoiceFor('en', '', 'male')).toBe('Bryce')
+    // Manual override wins over every profile.
+    expect(ttsVoiceFor('en', ' Daniel ', 'male-deep')).toBe('Daniel')
+
+    expect(ttsVoiceFor('ja', '', 'male-calm')).toBe('Sota')
+    expect(ttsVoiceFor('vi', '', 'male-bright')).toBe('Rizky')
+  })
+
+  it('has a short preview sentence for every partner language and previews the Soniox voice even with a free system voice path', async () => {
+    for (const { code } of PARTNER_LANGUAGES) {
+      expect(VOICE_PREVIEW_TEXT[code].trim().length, `preview text for ${code}`).toBeGreaterThan(0)
+      expect(VOICE_PREVIEW_TEXT[code].length).toBeLessThan(80)
+    }
+    const played: FakeAudio[] = []
+    const fetchFn = fetchReply()
+    await speakForeign(VOICE_PREVIEW_TEXT.en, 'en', 0.9, {
+      apiKey: 'sk-test',
+      voiceProfile: 'male-calm',
+      forceSoniox: true,
+      fetchFn,
+      createAudio: audioFactory(played),
+    })
+    const body = JSON.parse(String((fetchFn as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls[0][1].body))
+    expect(body).toMatchObject({ voice: 'Shane', language: 'en', text: VOICE_PREVIEW_TEXT.en })
+
+    // Second click on the same voice reuses the cached audio (no new billing).
+    await speakForeign(VOICE_PREVIEW_TEXT.en, 'en', 0.9, {
+      apiKey: 'sk-test',
+      voiceProfile: 'male-calm',
+      forceSoniox: true,
+      fetchFn,
+      createAudio: audioFactory(played),
+    })
+    expect((fetchFn as unknown as { mock: { calls: unknown[] } }).mock.calls).toHaveLength(1)
   })
 
   it('reuses the generated audio for the same sentence instead of paying twice', async () => {
