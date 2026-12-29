@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
     <title>G2 양방향 통역</title>
-    <script type="module" crossorigin src="./assets/index-gRkPPON-.js"></script>
+    <script type="module" crossorigin src="./assets/index-CCQZKnHC.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/index-DwXTyJVC.css">
   </head>
   <body>
@@ -97,6 +97,12 @@
           켜면 상대가 영어·베트남어 등 어떤 언어로 말해도 자동으로 알아듣고 한국어로 번역합니다. 안경을 탭해 말할 때는
           선택한 상대 언어로 번역하고 <b>▶ 한글 발음</b>을 보여줍니다. 끄면 항상 “한국어 ⇄ 선택한 언어” 양방향으로만 동작합니다.
         </p>
+        <label class="check"><input id="set-vad" type="checkbox" checked /> 무음 자동 차단 (요금 절약)</label>
+        <p class="note">
+          켜면 주변에 말소리가 없을 때 안경 마이크 소리를 Soniox로 보내지 않아 대기 시간 요금이 줄어듭니다.
+          말이 시작되면 직전 0.7초를 함께 보내 첫 음절이 잘리지 않고, 말이 끝난 뒤 1.8초까지는 이어서 보냅니다.
+          무음으로 막고 있는 동안 휴대폰 상태가 “대기 중(무음 차단)”으로 바뀝니다. 끄면 모든 소리를 계속 보냅니다.
+        </p>
         <label class="check"><input id="set-mine" type="checkbox" /> 안경에 내 말(외국어 + ▶ 한글 발음) 표시</label>
         <label class="check"><input id="set-speak" type="checkbox" /> 내 말 번역을 자동으로 읽어주기</label>
         <label>
@@ -105,11 +111,18 @@
         </label>
         <label>
           목소리
-          <select id="set-gender">
-            <option value="male">남자 목소리</option>
-            <option value="female">여자 목소리</option>
-          </select>
-          <small>내 말 번역을 읽어줄 때 남자·여자 목소리 중 고릅니다. 고르는 즉시 반영되며, 휴대폰 내장 음성이 없을 때 쓰는 Soniox 음성에 적용됩니다.</small>
+          <span class="field">
+            <select id="set-profile">
+              <option value="male-bright">남자 1 (젊고 밝음 · 기본)</option>
+              <option value="male-calm">남자 2 (차분하고 부드러움)</option>
+              <option value="male-energetic">남자 3 (경쾌하고 활기찬)</option>
+              <option value="male-deep">남자 4 (깊고 안정적)</option>
+              <option value="female">여자 목소리 (밝고 친근함)</option>
+            </select>
+            <button id="preview-voice-btn" type="button" class="link">🔊 미리 듣기</button>
+          </span>
+          <small>내 말 번역을 읽어줄 때 쓸 Soniox 목소리입니다. 고르는 즉시 반영되며, ‘미리 듣기’로 고른 목소리의 짧은 예문(현재 상대 언어)을 들어볼 수 있습니다. 같은 목소리는 한 번 만든 음성을 캐시해 다시 과금되지 않습니다. 휴대폰 내장 음성이 있으면 실제 읽어주기에는 무료 내장 음성을 먼저 씁니다.</small>
+          <small id="voice-hint" class="note"></small>
         </label>
         <label>
           마이크
@@ -130,7 +143,7 @@
           </label>
           <label>
             읽어주기 목소리 (Soniox 음성 직접 지정)
-            <input id="set-voice" type="text" autocomplete="off" spellcheck="false" placeholder="비우면 위 ‘목소리’ 선택에 맞는 언어별 기본 음성 (예: 영어 남자 Daniel · 여자 Emma)" />
+            <input id="set-voice" type="text" autocomplete="off" spellcheck="false" placeholder="비우면 위 ‘목소리’ 선택에 맞는 언어별 기본 음성 (예: 영어 남자 1 Bryce · 여자 Emma)" />
           </label>
           <small>보통은 바꿀 필요가 없습니다. 여기에 이름을 넣으면 위 목소리(남자/여자) 선택보다 우선합니다. 연결 오류가 나면 Soniox 콘솔에서 최신 실시간 모델 이름을 확인하세요.</small>
         </details>
@@ -153,6 +166,8 @@
       <p id="big-pron" class="big-pron"></p>
       <small>화면을 누르면 닫힙니다</small>
     </div>
+
+    <p id="app-version" class="note" style="text-align: center">G2 양방향 통역 v0.1.5</p>
 
     <p id="pron-note" class="note toast" hidden></p>
 
